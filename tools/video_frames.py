@@ -25,8 +25,11 @@ def key_green(bgr: np.ndarray) -> np.ndarray:
     f = bgr.astype(np.float32)
     b, g, r = f[..., 0], f[..., 1], f[..., 2]
     spill = g - np.maximum(r, b)                     # 緑がどれだけ勝っているか
-    alpha = 1.0 - np.clip((spill - 25.0) / 55.0, 0, 1)
-    g = np.minimum(g, np.maximum(r, b) + 8.0)        # ふちに残る緑かぶりを抑える
+    alpha = 1.0 - np.clip((spill - 8.0) / 40.0, 0, 1)
+    # 輪郭に緑の縁が残るので、不透明な範囲を1画素ぶん内側に削ってから、ふちをなめらかにする
+    alpha = cv2.erode(alpha, np.ones((3, 3), np.uint8))
+    alpha = cv2.GaussianBlur(alpha, (3, 3), 0)
+    g = np.minimum(g, np.maximum(r, b))              # 残る緑かぶりを抑える
     out = np.dstack([b, g, r, alpha * 255.0])
     return np.clip(out, 0, 255).astype(np.uint8)
 

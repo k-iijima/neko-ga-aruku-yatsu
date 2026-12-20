@@ -49,13 +49,19 @@ namespace Window.View
         }
     }
 
-    /// <summary>景色の中に立てる板の絵。Position は足元の真ん中。</summary>
+    /// <summary>
+    /// 景色の中に置く板の絵。Position は足元の真ん中で、ふつうは Size の大きさで立てる。
+    /// Flat が true なら、Origin を左下の角、U と V を辺とする平行四辺形として置く（地面に落ちた影など）。
+    /// どちらも、Position.z の奥行きで景色の層の間に差し込む。
+    /// </summary>
     public struct SplatSprite
     {
         public Texture Texture;
         public Vector3 Position;
         public Vector2 Size;
         public Color Tint;
+        public bool Flat;
+        public Vector3 Origin, U, V;
     }
 
     /// <summary>
@@ -74,8 +80,9 @@ namespace Window.View
         static readonly int First = Shader.PropertyToID("_First");
         static readonly int Blur = Shader.PropertyToID("_Blur");
         static readonly int SpriteTex = Shader.PropertyToID("_SpriteTex");
-        static readonly int SpritePos = Shader.PropertyToID("_SpritePos");
-        static readonly int SpriteSize = Shader.PropertyToID("_SpriteSize");
+        static readonly int SpriteOrigin = Shader.PropertyToID("_SpriteOrigin");
+        static readonly int SpriteU = Shader.PropertyToID("_SpriteU");
+        static readonly int SpriteV = Shader.PropertyToID("_SpriteV");
         static readonly int Tint = Shader.PropertyToID("_Tint");
         static readonly int State = Shader.PropertyToID("_State");
         static readonly int Now = Shader.PropertyToID("_Now");
@@ -211,8 +218,9 @@ namespace Window.View
             SpriteBlock.SetMatrix(WorldToView, view.WorldToView);
             SpriteBlock.SetVector(Intr, intr);
             SpriteBlock.SetVector(Target, targetSize);
-            SpriteBlock.SetVector(SpritePos, s.Position);
-            SpriteBlock.SetVector(SpriteSize, s.Size);
+            SpriteBlock.SetVector(SpriteOrigin, s.Flat ? s.Origin : s.Position - new Vector3(s.Size.x * 0.5f, 0f, 0f));
+            SpriteBlock.SetVector(SpriteU, s.Flat ? s.U : new Vector3(s.Size.x, 0f, 0f));
+            SpriteBlock.SetVector(SpriteV, s.Flat ? s.V : new Vector3(0f, s.Size.y, 0f));
             SpriteBlock.SetColor(Tint, s.Tint);
             cmd.DrawProcedural(Matrix4x4.identity, material, 0, MeshTopology.Triangles, 6, 1, SpriteBlock);
         }

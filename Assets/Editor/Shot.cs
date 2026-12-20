@@ -32,6 +32,7 @@ namespace Window.EditorTools
     ///   -phys "接頭辞,奥行き,画素あたりm"  -film で、ネコを物理で動かす。当たり判定は Assets/DevData/名前.terrain.bytes、
     ///                          動きは 接頭辞_walk、_run、_air、_fall、_land、_squeeze のフォルダ。跳ぶ時は確認用の操縦が決める。
     ///                          車（カメラ）は -kmh で進み、ネコは -ninja の x のずれの位置を保とうとして追いかける
+    ///   -sun "方位,高さ"         太陽の向き（度）。方位は窓の外（+Z）から進む向き（+X）へ測る。ネコの影の落ちる向きと長さが決まる
     ///   -stage                 組み立てた場面（Assets/DevData/名前.unity）を、Unity のカメラを通して撮る
     /// </summary>
     public static class Shot
@@ -276,6 +277,30 @@ namespace Window.EditorTools
             rt.Release();
         }
 
+        const float ShadowLift = 1.5f;
+        static Texture2D _blob;
+
+        /// <summary>ふちがぼけた丸。足元を暗くするのに使う。</summary>
+        static Texture2D SoftBlob()
+        {
+            if (_blob != null) return _blob;
+            const int n = 32;
+            _blob = new Texture2D(n, n, TextureFormat.RGBA32, false, true) { filterMode = FilterMode.Bilinear, wrapMode = TextureWrapMode.Clamp };
+            var px = new Color32[n * n];
+            for (int y = 0; y < n; y++)
+            {
+                for (int x = 0; x < n; x++)
+                {
+                    float dx = (x + 0.5f) / n * 2f - 1f, dy = (y + 0.5f) / n * 2f - 1f;
+                    float a = Mathf.Clamp01(1f - Mathf.Sqrt(dx * dx + dy * dy));
+                    px[y * n + x] = new Color32(255, 255, 255, (byte)(a * a * 255f));
+                }
+            }
+            _blob.SetPixels32(px);
+            _blob.Apply(false);
+            return _blob;
+        }
+
         sealed class Clip
         {
             public List<Texture2D> Frames = new List<Texture2D>();
@@ -283,6 +308,18 @@ namespace Window.EditorTools
         }
 
         [Serializable] class ClipMeta { public float cx, cy, fps; }
+        [Serializable] class Lane
+        {
+            public float x0, step;
+            public float[] z;
+
+            public float At(float x)
+            {
+                float f = Mathf.Clamp((x - x0) / step, 0f, z.Length - 1.001f);
+                int i = Mathf.FloorToInt(f);
+                return Mathf.Lerp(z[i], z[i + 1], f - i);
+            }
+        }
 
         static Clip LoadClip(string folder)
         {
@@ -306,8 +343,12 @@ namespace Window.EditorTools
             float kmh, float fps, int frames, string name, float catOffset)
         {
             string[] a = Arg("-phys").Split(',');
-            float lineZ = Num(a[1]), mpp = Num(a[2]);
+            float mpp = Num(a[2]);
             var terrain = TerrainGrid.FromBytes(File.ReadAllBytes($"Assets/DevData/{name}.terrain.bytes"));
+            var lane = JsonUtility.FromJson<Lane>(File.ReadAllText($"Assets/DevData/{name}.lane.json"));
+            string[] sun = (Arg("-sun") ?? "35,55").Split(',');
+            float az = Num(sun[0]) * Mathf.Deg2Rad, el = Num(sun[1]) * Mathf.Deg2Rad;
+            var toSun = new Vector3(Mathf.Cos(el) * Mathf.Sin(az), Mathf.Sin(el), Mathf.Cos(el) * Mathf.Cos(az));
             var clips = new Dictionary<CatClip, Clip>
             {
                 { CatClip.Walk, LoadClip(a[0] + "_walk") }, { CatClip.Run, LoadClip(a[0] + "_run") },
@@ -348,10 +389,37 @@ namespace Window.EditorTools
                 float w = tex.width * mpp, h = tex.height * mpp;
                 float left = body.X - clip.Cx * mpp;
                 float bottom = air ? body.Y + centreHeight - clip.Cy * mpp : body.Y;
-                var sprites = new List<SplatSprite>
+                float lineZ = lane.At(body.X);
+                var sprites = new List<SplatSprite>();
+
+                // 影。足の下の面が目より十分低ければ、その面に体の形の影を落とす（太陽と反対の向きへ、高さに応じて伸びる）。
+                // 目の高さに近い面（塀の上）は上面がほとんど見えないので、足元を暗くするだけにする
+                float floor = terrain.GroundBelow(body.X, body.Y + 0.05f);
+                if (floor < view.Position.y - 0.3f)
                 {
-                    new SplatSprite { Texture = tex, Tint = Color.white, Position = new Vector3(left + w * 0.5f, bottom, lineZ), Size = new Vector2(w, h) },
-                };
+                    Vector3 Drop(Vector3 p) => p - toSun * ((p.y - floor) / toSun.y) + new Vector3(0f, 0.01f, 0f);
+                    var bl = Drop(new Vector3(left, bottom, lineZ));
+                    var br = Drop(new Vector3(left + w, bottom, lineZ));
+                    var tl = Drop(new Vector3(left, bottom + h, lineZ));
+                    sprites.Add(new SplatSprite
+                    {
+                        Texture = tex, Tint = new Color(0f, 0f, 0f, 0.42f), Flat = true, Origin = bl, U = br - bl, V = tl - bl,
+                        // 路面は大きな粒でできていて、粒の中心が影より手前にある物も多い。影の奥行きで差し込むと、
+                        // その粒に上から塗りつぶされる。影は路面より後に描きたいので、手前へずらして差し込む
+                        Position = new Vector3(0f, 0f, Mathf.Min(bl.z, tl.z) - ShadowLift),
+                    });
+                }
+                else if (!air)
+                {
+                    sprites.Add(new SplatSprite
+                    {
+                        Texture = SoftBlob(), Tint = new Color(0f, 0f, 0f, 0.3f),
+                        Position = new Vector3(body.X, body.Y - 0.02f, lineZ + 0.01f), Size = new Vector2(w * 0.6f, 0.045f),
+                    });
+                }
+                // 足が面に少しめり込むくらいが、接して見える
+                sprites.Add(new SplatSprite { Texture = tex, Tint = Color.white, Position = new Vector3(left + w * 0.5f, bottom - 0.006f, lineZ), Size = new Vector2(w, h) });
+                sprites.Sort((p, q) => q.Position.z.CompareTo(p.Position.z));
                 Save(cloud, material, spriteMaterial, view, sprites, 1920, 1080, $"shots/{name}_film/{i:0000}.png", false);
             }
             Debug.Log($"[Shot] 動きの移り変わり:{log}");
