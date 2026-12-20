@@ -39,5 +39,13 @@
     "background": "opaque",
     "out": "data/video/stage_tall_first.png",
     "prompt": "A single vertical (portrait) frame from a smartphone video filmed out of the left side window of a car creeping along a very narrow Japanese residential back lane at noon on a clear sunny day. The camera points exactly sideways, perfectly level, at child eye height. A grey concrete block wall (Japanese burokku-bei, weathered, with a flat concrete cap on top) runs perfectly parallel to the lane across the whole width of the frame without any gap. The wall is very close to the camera, less than three metres away, so the concrete blocks look large: only about five blocks fit across the width of the frame. The flat top of the wall is a clean horizontal line a little above the middle of the frame. Below the wall, in the lower part of the frame: the base of the wall, a concrete gutter with a drain cover, and the grey asphalt of the lane with a white edge line. Above the wall, in the upper part of the frame: a Japanese two-storey house with a tiled roof right behind the wall, garden shrubs and a small tree reaching above the wall, a concrete utility pole with power lines, and clear blue sky at the top. No people, no cars, no bicycles, no animals, no text, no window frame, no reflections. Sharp deep focus, natural colours, realistic and slightly imperfect like real phone footage."
+  },
+  "stage_tall4k_first": {
+    "reference": "data/video/stage_tall_first.png",
+    "aspect": "9:16",
+    "size": "4K",
+    "background": "opaque",
+    "out": "data/video/stage_tall4k_src.png",
+    "prompt": "Re-photograph exactly this scene as a real, sharp, high-resolution smartphone photo: the same composition, the same grey concrete block wall with its flat cap running level across the frame, the same houses, roofs, trees, shrubs, utility pole, wires and sky, in the same places, with the same sunny noon light and the same colours. Do not move, add or remove anything and do not change the framing. Only add true photographic detail everywhere: the pores, stains, chips and mortar joints of the concrete blocks, individual leaves and twigs, roof tile edges, wall textures, window frames. Everything is in sharp focus from the wall to the houses, with no blur, no painterly smoothing and no artificial sharpening halos. Photorealistic, natural, like an unedited photo."
   }
 }
