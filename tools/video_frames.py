@@ -19,6 +19,7 @@
         跳ぶ動きを現実の速さ（元の約半分の時間）で回すと、絵の刻みが粗くて動きががたつくので、2倍に細かくする
         --feet は、--path の通り道を、着いている足を基準に求める（tools/foot_path.py）。足が着いている間に地面が動かない
         --from N は、大きさ合わせには範囲の最初のコマを使い、絵にするのは N コマ目からにする
+        --until N は、大きさ合わせには範囲の最後のコマを使い、絵にするのは N コマ目の手前までにする
         --forward は、--feet の通り道で、体が後ろへ戻らないようにする
         --pace 4-36:4 は、その範囲のコマを4つに1つだけ使う（構える前の、立って見ている間を早送りにする）
         --ends は、--steady の大きさの直しを、始めと終わりの数コマの大きさを結ぶ線で行う（どちらも立った姿勢のとき）
@@ -165,6 +166,10 @@ def write(name: str, loop: list, numbers: list = None) -> None:
         # そこで大きさを合わせると、動きの間でネコの大きさが 2〜3% 変わる
         calib_area = float(np.mean([(f[..., 3] > 128).sum() * z * z for f, z in zip(loop[:3], zoom[:3])]))
         keep = [i for i, n in enumerate(numbers) if n >= int(sys.argv[sys.argv.index("--from") + 1])]
+        loop, numbers, zoom = [loop[i] for i in keep], [numbers[i] for i in keep], zoom[keep]
+    if "--until" in sys.argv:
+        # 同じく、大きさ合わせには範囲の最後のコマ（立った姿勢）を使い、絵にするのは --until のコマの手前まで
+        keep = [i for i, n in enumerate(numbers) if n < int(sys.argv[sys.argv.index("--until") + 1])]
         loop, numbers, zoom = [loop[i] for i in keep], [numbers[i] for i in keep], zoom[keep]
     root_speed = 0.0
     if "--rootmotion" in sys.argv:

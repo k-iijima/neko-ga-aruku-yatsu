@@ -20,7 +20,8 @@
     （`tools/walk_loop.py`）。1周 0.30m。車の速さは時速1.8km（毎秒0.5m）で、1周 0.6秒。
   - 降りる・跳び乗るは、動画の中で体が通った道ごと使う。歩いてきて止まり、構え、跳び、着地して立つ所まで。
     通り道は着いている足を基準に求め（`tools/foot_path.py`）、足が着いている間は足を面に固定する。
-    時間は、空中の加速度が重力に合うように縮める（25cm の段で、降りる 1.2秒、跳び乗る 1.3秒。うち約0.25秒は歩み寄り）。
+    時間は、空中の加速度が重力に合うように縮める（25cm の段で、降りる 1.2秒、跳び乗る 0.9秒。うち約0.25秒は歩み寄り）。
+    跳び乗るは、着地した所で終えて歩きにつなぐ（動画はそのあと前足を上げたまま足踏みをする）。
   - 動きの切り替えは、歩きの足並みが動きの最初の姿勢に合う瞬間を待って始め、終わったら合う姿勢から歩きを続ける
     （`tools/clip_links.py`）。切り替えの 0.08秒は前の絵と重ねる。
   - 動画ごと、コマごとの大きさの違いは、体の面積を合わせてそろえる。
@@ -40,9 +41,9 @@
   後ろ足は遅く動く（差は約1割、1歩で 1cm ほどのすべり）。脚が交差するコマは間を埋められず、その脚だけ粗い刻みで動く。
   歩きの動画を作り直せば直る見込み。
 - **跳び越す動き（切れ目、画面を押したとき）は、歩きとつながっていない。** 最初と最後の姿勢が歩きと大きく違い、
-  0.08秒の重ね合わせで二重に見える。降りる・跳び乗るの終わりも、歩きとの差が少し残る。
+  0.08秒の重ね合わせで二重に見える。降りる・跳び乗るの終わりも、歩きとの差が残る（跳び乗るの終わりは差が大きい）。
 - **跳び乗る動画の段は低い。** 動画の中の段は約7cm（高さ25cmまで跳んでから下りる）。高い塀に使うと、空中の時間が延びる。
-- **ネコの絵が大きい。** 実機に入れる絵は ASTC で約76MB。跳ぶ動きのコマを2倍にしたため。
+- **ネコの絵が大きい。** 実機に入れる絵は ASTC で約70MB。跳ぶ動きのコマを2倍にしたため。
 - **歩きの絵が粗い。** 画面を横切らせた動画ではネコが小さく映るので、今の画角でほぼ等倍。
 - **長く落ちるときの動き**（体をひねる）は控えめなまま。くぐる動きは、テストの地形でしか動かしていない。
 - **光は目分量。** 太陽の向きは電柱の影から決めた値で、ネコの色も景色の光に合わせていない。
@@ -79,7 +80,7 @@ python tools/unity.py shot stage_tall -views 3,9,14 && python tools/compare.py s
 
 python tools/video.py cat_5_jumpup --execute                # ネコの動き。指示文と置き方は tools/video_catalog.json
 python tools/walk_loop.py cat_5_walk3 --as cat_5p_walk --match cat_5p_run    # 歩き（なめらかにそろえ、コマの間を埋める）
-python tools/video_frames.py cat_5_jumpup --range 3,85 --pace 3-36:2 --as cat_5p_jumpup --center --path --feet --forward --steady --ends --match cat_5p_walk --smooth 2
+python tools/video_frames.py cat_5_jumpup --range 3,85 --until 69 --pace 3-36:2 --as cat_5p_jumpup --center --path --feet --forward --steady --ends --match cat_5p_walk --smooth 2
 python tools/video_frames.py cat_5_jumpdown --range 5,84 --pace 5-40:2 --as cat_5p_jumpdown --center --path --feet --forward --steady --ends --match cat_5p_walk --smooth 2
 python tools/clip_links.py Assets/Generated/animation/cat_5p                 # 動きと歩きを、姿勢の合う所でつなぐ
 python tools/unity.py film stage_tall -game -6.3,0,0 -kmh 1.8 -film 18,60 -ninja -0.35,0,0,0 -fov 40 -follow 0.36 -phys "Assets/Generated/animation/cat_5p,0,0.00065"

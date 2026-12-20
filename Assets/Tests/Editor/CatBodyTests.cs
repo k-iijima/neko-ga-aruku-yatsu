@@ -310,6 +310,23 @@ namespace Window.Tests
             Assert.IsTrue(resumed);
         }
 
+        // 足が落ちないほど細い割れ目（当たり判定のむら）は、跳び越さずに歩いて渡る
+        [Test]
+        public void PilotWalksOverANarrowCrack()
+        {
+            var t = Ground(x => x > 3f && x < 3.04f ? 0.3f : 1.5f);
+            var b = new CatBody(t, 1.5f, 2f);
+            bool acted = false;
+            for (float s = 0f; s < 6f; s += Dt)
+            {
+                acted |= CatPilot.Act(t, b, Path(0.6f, 0.5f), Path(0.7f, -0.5f));
+                b.Step(t, Dt, 0.6f, 0f);
+            }
+            Assert.IsFalse(acted);
+            Assert.AreEqual(1.5f, b.Y, 0.001f);
+            Assert.Greater(b.X, 4f);
+        }
+
         // 狭い切れ目は、降りずに跳び越す
         [Test]
         public void PilotLeapsOverANarrowGap()

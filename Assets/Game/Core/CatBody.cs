@@ -49,7 +49,7 @@ namespace Window.Core
         public const float StepUp = 0.12f;           // またいで上がれる段差
         public const float GroundAccel = 12f;
         public const float AirAccel = 2f;
-        public const float MaxOvershoot = 0.10f;     // 跳び乗るとき、着く面より上へ行きすぎてよい高さ（m）
+        public const float MaxOvershoot = 0.05f;     // 跳び乗るとき、着く面より上へ行きすぎてよい高さ（m）。高いと、前足が空を切って見える
         public const float MinPathScale = 0.45f;     // 決まった動きを、元の長さのここまで縮めてよい。構えと着地は筋肉の動きで、重力では決まらない
         public const float MaxPathScale = 1.2f;
 

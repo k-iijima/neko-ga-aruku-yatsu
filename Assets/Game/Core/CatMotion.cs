@@ -126,6 +126,7 @@ namespace Window.Core
         public const float MaxClimb = 1.7f;          // 跳び乗れる高さ（m）
         public const float MaxLeap = 1.1f;           // 跳び越せる切れ目の幅（m）
         const float Scan = 0.02f;
+        const float Crack = 0.06f;                   // これより細い割れ目は、またいで歩く（m）
 
         /// <summary>動きを始めたら true。体に直接指示する。</summary>
         public static bool Act(TerrainGrid terrain, CatBody body, CatPath up, CatPath down) => Act(terrain, body, up, down, true, true);
@@ -159,6 +160,8 @@ namespace Window.Core
             for (float d = -0.05f; d <= 0.10f; d += Scan)
             {
                 if (body.Y - terrain.GroundBelow(front + d, body.Y + 0.05f) < CatBody.StepUp * 1.5f) continue;
+                // 足が落ちないほど細い割れ目は、足場の切れ目として扱わない
+                if (body.Y - terrain.GroundBelow(front + d + Crack, body.Y + 0.05f) < CatBody.StepUp * 1.5f) continue;
                 edge = front + d;
                 ahead = d;
                 break;

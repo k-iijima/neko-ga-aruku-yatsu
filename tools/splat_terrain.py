@@ -129,6 +129,10 @@ def main() -> None:
     if len(walls):
         limit = int(np.median(walls) + TALL / cell)
         solid[limit:, :] = 0
+    # 幅 12cm より細い縦の割れ目は埋める。粒のむらで升目1〜2列ぶんの穴が残ると、足場の切れ目と見て跳び越してしまう。
+    # ネコが通れる通路は数十cm あるので、埋まらない
+    crack = int(round(0.12 / cell)) | 1
+    solid = cv2.morphologyEx(solid, cv2.MORPH_CLOSE, np.ones((1, crack), np.uint8))
     # 地面より下は固い。路面は目印が少なく粒が粗いので、粒だけでは穴が開く
     if ground is not None:
         solid[:max(0, int(round((ground - oy) / cell))), :] = 1
