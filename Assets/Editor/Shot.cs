@@ -34,6 +34,8 @@ namespace Window.EditorTools
     ///   -phys "接頭辞,奥行き,画素あたりm"  -film で、ネコを物理で動かす。当たり判定は Assets/DevData/名前.terrain.bytes、
     ///                          動きは 接頭辞_walk、_run、_air、_fall、_land、_squeeze のフォルダ。跳ぶ時は確認用の操縦が決める。
     ///                          車（カメラ）は -kmh で進み、ネコは -ninja の x のずれの位置を保とうとして追いかける
+    ///   -follow 0.4              写す範囲を、ネコの上下に合わせてずらす。値は、ネコの体の中心を置く画面の高さ（下から 0〜1）。
+    ///                          カメラの位置と向きは変えず、写す範囲だけをなめらかに動かす
     ///   -sun "方位,高さ"         太陽の向き（度）。方位は窓の外（+Z）から進む向き（+X）へ測る。ネコの影の落ちる向きと長さが決まる
     ///   -stage                 組み立てた場面（Assets/DevData/名前.unity）を、Unity のカメラを通して撮る
     /// </summary>
@@ -364,6 +366,8 @@ namespace Window.EditorTools
             var body = new CatBody(terrain, camStart.x + catOffset, camStart.y + 3f);
             var motion = new CatMotion();
             const int Sub = 4;
+            float follow = Num(Arg("-follow") ?? "-1");
+            float centreUp = view.CyUp, shiftVelocity = 0f;
             var log = new System.Text.StringBuilder();
             CatClip last = CatClip.Walk;
             for (int i = 0; i < frames; i++)
@@ -393,6 +397,13 @@ namespace Window.EditorTools
                 float left = body.X - clip.Cx * mpp;
                 float bottom = air ? body.Y + centreHeight - clip.Cy * mpp : body.Y;
                 float lineZ = lane.At(body.X);
+                if (follow >= 0f)
+                {
+                    // ネコの体の中心が、画面の決めた高さに来るように、写す範囲を上下にずらす。急に動かすと酔うので、ばねで追う
+                    float want = follow * 1080f - view.Fy * (body.Y + centreHeight - view.Position.y) / (lineZ - view.Position.z);
+                    centreUp = i == 0 ? want : Mathf.SmoothDamp(centreUp, want, ref shiftVelocity, 0.35f, Mathf.Infinity, 1f / fps);
+                    view.CyUp = centreUp;
+                }
                 var sprites = new List<SplatSprite>();
 
                 // 影。足の下の面が目より十分低ければ、その面に体の形の影を落とす（太陽と反対の向きへ、高さに応じて伸びる）。
