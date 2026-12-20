@@ -319,14 +319,14 @@ namespace Window.EditorTools
             });
             if (Arg("-visitor") != null)
             {
-                // -visitor "絵のフォルダ,屋根のx,着地x,立ち上がるきっかけのx"。フォルダの下に sit、jump、stand（tools/pack_visitor.py）。
+                // -visitor "絵のフォルダ,屋根のx,着地x,立ち上がるきっかけのx"。フォルダの下に sit、drop、up、stand（tools/pack_visitor.py）。
                 // 屋根の縁は、tools/splat_roofs.py が拾った中から近い物を使う
                 string[] v = Arg("-visitor").Split(',');
                 float wx = Num(v[2]);
                 var roofs = JsonUtility.FromJson<RoofData>(File.ReadAllText($"Assets/DevData/{name}.roofs.json"));
                 var roof = roofs.Nearest(Num(v[1]));
                 Debug.Log($"[Shot] 屋根の縁 x{roof.x:F2} 高さ{roof.y:F2} 奥行き{roof.z:F2} 勾配{roof.slope:F2}");
-                director.Visitor = new CatVisitor(LoadClip(v[0] + "/sit"), LoadClip(v[0] + "/jump"), LoadClip(v[0] + "/stand"), Num(a[2]),
+                director.Visitor = new CatVisitor(LoadClip(v[0] + "/sit"), LoadClip(v[0] + "/drop"), LoadClip(v[0] + "/up"), LoadClip(v[0] + "/stand"), Num(a[2]),
                     new CatVisitor.Plan { Roof = roof, Wall = new Vector3(wx, terrain.GroundBelow(wx, 3f), lane.At(wx) + 0.05f), TriggerX = Num(v[3]) });
             }
             var log = new System.Text.StringBuilder();

@@ -2,8 +2,8 @@
 
     python tools/pack_visitor.py
 
-入力は Assets/Generated/animation/cat_5v_sit（屋根の上で座って待つ）、cat_5v_sitjump（立ち上がって跳び、着地する）、
-cat_5p_idle（着地のあと立っている）。出力は data/visitor/<sit|jump|stand>/。
+入力は Assets/Generated/animation/cat_5v_sit（屋根の上で座って待つ）、cat_5v_roofjump（屋根から手前へ跳び降りる）、
+cat_5p_jumpup（塀の裏から跳び乗る。主役と同じ動き）、cat_5p_idle（着地のあと立っている）。出力は data/visitor/<sit|drop|up|stand>/。
 
 - 毛の色を変えて、主役とは別のネコにする（橙の毛の所だけを灰色の縞に置き換える。白い毛はそのまま）。
 - 主役と同じ光を焼き込む（tools/cat_light.py）。
@@ -43,7 +43,7 @@ def main() -> None:
         files = sorted((SRC / folder).glob("*.png"))[::8]
         return float(np.mean([np.ptp(np.nonzero(cv2.imread(str(f), cv2.IMREAD_UNCHANGED)[..., 3] > 128)[0]) for f in files]))
     sit_scale = SIT_TALL * tall("cat_5p_walk") * walk["mpp_scale"] / tall("cat_5v_sit")
-    for name, src in (("sit", "cat_5v_sit"), ("jump", "cat_5v_sitjump"), ("stand", "cat_5p_idle")):
+    for name, src in (("sit", "cat_5v_sit"), ("drop", "cat_5v_roofjump"), ("up", "cat_5p_jumpup"), ("stand", "cat_5p_idle")):
         dst = OUT / name
         shutil.rmtree(dst, ignore_errors=True)
         dst.mkdir(parents=True)
