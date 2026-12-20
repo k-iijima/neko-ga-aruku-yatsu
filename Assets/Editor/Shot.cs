@@ -308,7 +308,8 @@ namespace Window.EditorTools
             var terrain = TerrainGrid.FromBytes(File.ReadAllBytes($"Assets/DevData/{name}.terrain.bytes"));
             var lane = JsonUtility.FromJson<LaneData>(File.ReadAllText($"Assets/DevData/{name}.lane.json"));
             var clips = new CatClips();
-            foreach (var (clip, clipName) in CatClips.Names) clips.Add(clip, LoadClip($"{a[0]}_{clipName}"));
+            // 接頭辞が / で終わっていれば、その下の動きごとのフォルダを読む（実機用に詰めた絵。Assets/DevData/Resources/Cat/）
+            foreach (var (clip, clipName) in CatClips.Names) clips.Add(clip, LoadClip(a[0].EndsWith("/") ? a[0] + clipName : $"{a[0]}_{clipName}"));
             string[] sun = (Arg("-sun") ?? "35,55").Split(',');
             var director = new CatDirector(terrain, lane, clips, new CatDirector.Settings
             {

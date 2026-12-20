@@ -16,7 +16,8 @@ import cv2
 import numpy as np
 
 ROOT = Path(__file__).resolve().parent.parent
-ONCE = ("air", "land", "jumpup", "jumpdown", "turn")
+ONCE = ("air", "land", "jumpup", "jumpdown", "turn", "idle")
+LOOPS = ("idle",)     # くり返す動き。どのコマで抜けても、最初のコマに近い歩きの姿勢から歩き出す
 TURNS = ("turn",)      # 終わりで向きが反対になる動き。最後のコマは、左右反転してから歩きと比べる
 W, H, GROUND = 560, 320, 300
 
@@ -66,6 +67,8 @@ def main() -> None:
         scale = meta.get("mpp_scale", 1.0) / walk_meta["mpp_scale"]
         end = frames[-1][:, ::-1] if name in TURNS else frames[-1]
         (first, d0), (last, d1) = nearest(pose(frames[0], scale), walk), nearest(pose(np.ascontiguousarray(end), scale), walk)
+        if name in LOOPS:
+            last, d1 = first, d0
         meta["enter_phase"], meta["exit_phase"] = first / n, last / n
         (folder / "meta.json").write_text(json.dumps(meta), encoding="utf-8")
         print(f"{name:9s} 始め: 歩きの {first / n:.2f}（差 {d0:.2f}）  終わり: 歩きの {last / n:.2f}（差 {d1:.2f}）")

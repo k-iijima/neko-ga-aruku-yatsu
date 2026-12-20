@@ -2,7 +2,7 @@ using System;
 
 namespace Window.Core
 {
-    public enum CatClip { Walk, Run, Air, Fall, Land, Squeeze, JumpUp, JumpDown, Turn }
+    public enum CatClip { Walk, Run, Air, Fall, Land, Squeeze, JumpUp, JumpDown, Turn, Idle }
 
     /// <summary>体の状態から、どの動きの何秒目を見せるかを決める。</summary>
     public sealed class CatMotion
@@ -13,6 +13,7 @@ namespace Window.Core
         public const float HardLanding = 0.5f;       // これより高くから落ちたら、着地の動きを見せる（m）
         public const float LandSeconds = 0.7f;
         public const float FallAfter = 0.12f;        // 跳ばずに足場を失ってから、落下の動きに変えるまで（秒）
+        public const float IdleAfter = 0.15f;        // 止まってから、止まっている間の動き（しっぽ、耳、呼吸）に変えるまで（秒）
         public const float TurnSeconds = 0.7f;       // 振り向くのにかかる秒数。実物のネコが、その場で向きを変える速さ
 
         /// <summary>
@@ -27,7 +28,7 @@ namespace Window.Core
         /// ほかの動きから歩きに戻るとき、歩きの1周のどこから始めるか（0〜1。動きごと）。その動きの最後の姿勢に、
         /// いちばん近い歩きの姿勢から続ける。決まった所から始めると、脚の位置が合わずに絵が跳ぶ。
         /// </summary>
-        public readonly float[] WalkEntry = new float[9];
+        public readonly float[] WalkEntry = new float[10];
         /// <summary>歩きの1周の中の、今の位置（0〜1）。</summary>
         public float WalkPhase => WalkLoopSeconds > 0f ? Time / WalkLoopSeconds % 1f : 0f;
         /// <summary>向いている向き。右が 1、左が -1。止まっている間は、最後に動いた向きのまま。</summary>
@@ -50,12 +51,12 @@ namespace Window.Core
         /// </summary>
         public bool BeginTurn()
         {
-            if (Clip != CatClip.Walk || Turning) return false;
+            if ((Clip != CatClip.Walk && Clip != CatClip.Idle) || Turning) return false;
             _turn = TurnSeconds;
             return true;
         }
 
-        float _land, _gaitHold, _turn;
+        float _land, _gaitHold, _turn, _still;
         bool _jumped;
         float _lastX = float.NaN;
 
@@ -109,7 +110,7 @@ namespace Window.Core
             {
                 float speed = Math.Abs(body.Vx);
                 bool run = Clip == CatClip.Run;
-                if (Clip != CatClip.Run && Clip != CatClip.Walk)
+                if (Clip != CatClip.Run && Clip != CatClip.Walk && Clip != CatClip.Idle)
                 {
                     // 跳んだ直後は勢いで速いだけなので、歩きから始める
                     run = false;
@@ -117,7 +118,11 @@ namespace Window.Core
                 }
                 else if (_gaitHold <= 0f) run = Clip == CatClip.Run ? speed > WalkBelow : speed > RunAbove;
                 next = run ? CatClip.Run : CatClip.Walk;
+                // 歩きの絵のまま止まっていたら、止まっている間の動きに変える
+                _still = speed < 0.02f ? _still + dt : 0f;
+                if (!run && _still > IdleAfter) next = CatClip.Idle;
             }
+            if (next != CatClip.Idle && next != CatClip.Walk) _still = 0f;
             _gaitHold -= dt;
 
             if (next != Clip)

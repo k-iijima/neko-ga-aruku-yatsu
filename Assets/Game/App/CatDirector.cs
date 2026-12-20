@@ -75,8 +75,8 @@ namespace Window.App
             _centreHeight = clips[CatClip.Walk].Meta.cy * clips[CatClip.Walk].Mpp(settings.Mpp);
             Body = new CatBody(terrain, settings.Start.x + settings.CatOffset, settings.Start.y + 3f);
             _cameraX = settings.Start.x;
-            // 歩きの中で、四つ足がそろって立った姿勢にいちばん近い所。降りる動きの最後（立った姿勢）とつながる所を使う
-            _standPhase = clips[CatClip.JumpDown].Meta.exit_phase;
+            // 歩きの中で、止まっている間の動きの最初の姿勢にいちばん近い所。止まるときは、ここまで歩いてから止まる
+            _standPhase = clips[CatClip.Idle].Meta.enter_phase;
             // 絵を等倍で回したときに体が進む速さ。着いている足が絵の中で後ろへ動く速さから決まる
             float Natural(CatClipData c) => c.Meta.ground_px_per_frame * c.Mpp(settings.Mpp) * c.Fps;
             Motion = new CatMotion
@@ -112,8 +112,8 @@ namespace Window.App
                 else if (side != 0 && side != Motion.Facing)
                 {
                     acting = false;
-                    bool free = Body.Grounded && Body.Maneuver == CatManeuver.None && Motion.Clip == CatClip.Walk;
-                    if (free && (Ready(CatClip.Turn) || Body.Blocked || Mathf.Abs(Body.Vx) < 0.02f)) Motion.BeginTurn();
+                    bool free = Body.Grounded && Body.Maneuver == CatManeuver.None && (Motion.Clip == CatClip.Walk || Motion.Clip == CatClip.Idle);
+                    if (free && (Motion.Clip == CatClip.Idle || Ready(CatClip.Turn) || Body.Blocked || Mathf.Abs(Body.Vx) < 0.02f)) Motion.BeginTurn();
                     side = free && !Motion.Turning ? Motion.Facing : 0;
                 }
                 if (Motion.Turning) acting = false;

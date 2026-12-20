@@ -21,6 +21,8 @@
         --from N は、大きさ合わせには範囲の最初のコマを使い、絵にするのは N コマ目からにする
         --until N は、大きさ合わせには範囲の最後のコマを使い、絵にするのは N コマ目の手前までにする
         --height は、--ends の大きさの直しを、立った高さの増え方に沿って行う（振り向く動き用）
+        --still は、その場から動かない動き用。コマごとの位置合わせをしない
+        --loopseam N は、--range の動きをくり返せるように、終わりの N コマを範囲の手前のコマへ寄せる
         --forward は、--feet の通り道で、体が後ろへ戻らないようにする
         --pace 4-36:4 は、その範囲のコマを4つに1つだけ使う（構える前の、立って見ている間を早送りにする）
         --ends は、--steady の大きさの直しを、始めと終わりの数コマの大きさを結ぶ線で行う（どちらも立った姿勢のとき）
@@ -82,6 +84,8 @@ def main() -> None:
             span, step = sys.argv[sys.argv.index("--pace") + 1].split(":")
             p0, p1 = (int(v) for v in span.split("-"))
             pick = [i for i in pick if not p0 <= i < p1 or (i - p0) % int(step) == 0]
+        seam = int(sys.argv[sys.argv.index("--loopseam") + 1]) if "--loopseam" in sys.argv else 0
+        pick = list(range(a - seam, a)) + pick
         write(out_name, [frames[i] for i in pick], pick)
         return
 
@@ -246,6 +250,15 @@ def write(name: str, loop: list, numbers: list = None) -> None:
         path["air_from"] = max(0, left - 1) / (len(foot) - 1)
         path["air_to"] = min(len(foot) - 1, back + 1) / (len(foot) - 1)
         print(f"足が面を離れているのは、進み具合 {path['air_from']:.2f}〜{path['air_to']:.2f}")
+    seam = int(sys.argv[sys.argv.index("--loopseam") + 1]) if "--loopseam" in sys.argv else 0
+    if seam:
+        # くり返す動き（止まっている間の動き）のつなぎ目。範囲の手前の数コマを取っておき、終わりの数コマを、
+        # その手前のコマへ少しずつ寄せる。最後のコマの次に最初のコマが来ても、絵が跳ばない
+        from frame_morph import morph, premultiply, unpremultiply
+        lead, loop = loop[:seam], loop[seam:]
+        for j in range(seam):
+            k = len(loop) - seam + j
+            loop[k] = unpremultiply(morph(premultiply(loop[k]), premultiply(lead[j]), (j + 1) / (seam + 1)))
     times = int(sys.argv[sys.argv.index("--smooth") + 1]) if "--smooth" in sys.argv else 1
     if times > 1:
         from frame_morph import between, premultiply, unpremultiply
@@ -263,6 +276,10 @@ def write(name: str, loop: list, numbers: list = None) -> None:
     # 重心の位置（切り出した絵の左下から、画素）。横をそろえていなければ、横は絵の真ん中とみなす
     import json
     cx = (w / 2 - x0) if (both or only_x) else (x1 - x0) / 2
+    if "--still" in sys.argv:
+        # その場から動かない動き。コマごとに位置をそろえず（しっぽの振りで重心が動き、体のほうが揺れてしまう）、
+        # 全コマの重心の平均を体の位置とする
+        cx = float(np.mean([np.nonzero(f[..., 3] > 128)[1].mean() for f in loop])) - x0
     meta = {"cx": float(cx), "cy": float(y1 - centre_y), "fps": 24 * times, "ground_px_per_frame": speed / times,
             "mpp_scale": 1.0 / float(sys.argv[sys.argv.index("--size") + 1]) if "--size" in sys.argv else 1.0}
     if "--match" in sys.argv:

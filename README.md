@@ -19,11 +19,14 @@
 - **ネコは実物大。** 実写の段階の動きは、生成動画から抜いた: 歩く、走る、跳び越す、降りる、跳び乗る、落下中、着地、くぐる、表情。
   - 歩きと走りは、進んだ距離で絵を進める。着いた足が地面の上で止まる。
   - 歩きは、動画全体になめらかな線を当てはめて位置と大きさをそろえ、コマの間を埋めて 1秒96コマにした
-    （`tools/walk_loop.py`）。1周 0.30m。歩く速さは時速1.8km（毎秒0.5m）で、1周 0.6秒。
+    （`tools/walk_loop.py`）。1周 0.31m。歩く速さは時速1.8km（毎秒0.5m）で、1周 0.6秒。
   - 降りる・跳び乗るは、動画の中で体が通った道ごと使う。歩いてきて止まり、構え、跳び、着地して立つ所まで。
     通り道は着いている足を基準に求め（`tools/foot_path.py`）、足が着いている間は足を面に固定する。
     時間は、空中の加速度が重力に合うように縮める（25cm の段で、降りる 1.2秒、跳び乗る 0.9秒。うち約0.25秒は歩み寄り）。
     跳び乗るは、着地した所で終えて歩きにつなぐ（動画はそのあと前足を上げたまま足踏みをする）。
+  - 止まっている間は、立ったまましっぽ、耳、呼吸が動く（4秒のくり返し）。
+  - ネコの絵には、舞台の光を焼き込む（`tools/cat_light.py`）。白い毛を景色の日なたの白に合わせ、上からの陰影を付け、
+    輪郭を景色の鋭さにそろえる。実行時の計算は足していない。
   - 向きを変えるときは、その場で振り向く（0.7秒。カメラのほうへ顔を向けて回る）。左向きは絵の左右反転。
   - 動きの切り替えは、歩きの足並みが動きの最初の姿勢に合う瞬間を待って始め、終わったら合う姿勢から歩きを続ける
     （`tools/clip_links.py`）。切り替えの 0.08秒は前の絵と重ねる。
@@ -38,17 +41,16 @@
 - **遊びになっていない。** 実機用の場面（`CatStage`）では、画面の右半分を押している間は右へ、左半分なら左へ歩き、
   離すと足をそろえて止まる。押したまま上へはじくと跳ぶ（キーボードは左右の矢印とスペース）。段と切れ目の前では、
   跳び乗る・降りる・跳び越すを自動で始める。障害物、失敗、成長はない。
-- **止まっている間は静止画。** しっぽ、耳、呼吸の動きがなく、歩きの1コマで止まる。
 - **実機で動く。** Xperia 1 V で 60fps（GPU は1コマ 13〜14ms）。景色を半分の解像度で描き、ネコは画面の解像度で描いている。
   余裕は約3msしかなく、ほかの端末では未確認。左右の操作と跳ぶ操作は、実機ではまだ確かめていない。
 - **ステージは15〜40mで終わる。** つなげて歩き続ける仕組みはない。
-- **歩きの元の動画に癖がある。** ネコが画面の中で約2.3倍に大きくなり続けるので、同じ大きさに直すと、前足は速く、
-  後ろ足は遅く動く（差は約1割、1歩で 1cm ほどのすべり）。脚が交差するコマは間を埋められず、その脚だけ粗い刻みで動く。
-  歩きの動画を作り直せば直る見込み。
+- **歩きの脚が交差するコマは間を埋められず、** その脚だけ粗い刻みで動く。
+- **景色がぼけて見える。** 元の動画が 720p で、今の画角では約2.8倍に引き伸ばしている。
+- **光は一様。** ネコの明るさは舞台全体で同じ。木陰に入っても暗くならない。太陽の向きは、軒の影から「手前の上」と読んだ目分量。
 - **跳び越す動き（切れ目、画面を押したとき）は、歩きとつながっていない。** 最初と最後の姿勢が歩きと大きく違い、
   0.08秒の重ね合わせで二重に見える。降りる・跳び乗るの終わりも、歩きとの差が残る（跳び乗るの終わりは差が大きい）。
 - **跳び乗る動画の段は低い。** 動画の中の段は約7cm（高さ25cmまで跳んでから下りる）。高い塀に使うと、空中の時間が延びる。
-- **ネコの絵が大きい。** 実機に入れる絵は ASTC で約70MB。跳ぶ動きのコマを2倍にしたため。
+- **ネコの絵が大きい。** 実機に入れる絵は ASTC で約88MB。跳ぶ動きのコマを2倍にしたため。
 - **歩きの絵が粗い。** 画面を横切らせた動画ではネコが小さく映るので、今の画角でほぼ等倍。
 - **長く落ちるときの動き**（体をひねる）は控えめなまま。くぐる動きは、テストの地形でしか動かしていない。
 - **光は目分量。** 太陽の向きは電柱の影から決めた値で、ネコの色も景色の光に合わせていない。
@@ -86,12 +88,13 @@ python tools/splat_terrain.py stage_tall 2.6 3.5 --ground -1.2          # 当た
 python tools/unity.py shot stage_tall -views 3,9,14 && python tools/compare.py stage_tall 3,9,14
 
 python tools/video.py cat_5_jumpup --execute                # ネコの動き。指示文と置き方は tools/video_catalog.json
-python tools/walk_loop.py cat_5_walk3 --as cat_5p_walk --match cat_5p_run    # 歩き（なめらかにそろえ、コマの間を埋める）
+python tools/walk_loop.py cat_5_walk5 --as cat_5p_walk --match cat_5p_run    # 歩き（なめらかにそろえ、コマの間を埋める）
 python tools/video_frames.py cat_5_jumpup --range 3,85 --until 69 --pace 3-36:2 --as cat_5p_jumpup --center --path --feet --forward --steady --ends --match cat_5p_walk --smooth 2
 python tools/video_frames.py cat_5_jumpdown --range 5,84 --pace 5-40:2 --as cat_5p_jumpdown --center --path --feet --forward --steady --ends --match cat_5p_walk --smooth 2
 python tools/video_frames.py cat_5_turn --range 8,70 --as cat_5p_turn --centerx --plant --steady --ends --height --match cat_5p_walk
+python tools/video_frames.py cat_5_idle --range 20,116 --loopseam 8 --still --as cat_5p_idle --match cat_5p_walk
 python tools/clip_links.py Assets/Generated/animation/cat_5p                 # 動きと歩きを、姿勢の合う所でつなぐ
-python tools/unity.py film stage_tall -game -6.3,0,0 -kmh 1.8 -film 18,60 -ninja -0.35,0,0,0 -fov 40 -follow 0.36 -phys "Assets/Generated/animation/cat_5p,0,0.00065"
+python tools/unity.py film stage_tall -game -6.3,0,0 -kmh 1.8 -film 18,60 -ninja -0.35,0,0,0 -fov 40 -follow 0.36 -phys "Assets/DevData/Resources/Cat/,0,0.00065"   # 先に pack_cat.py（光を焼き込んだ絵で撮る）
 
 python tools/pack_cat.py Assets/Generated/animation/cat_5p    # 実機に入れるネコの絵（Assets/DevData/Resources/Cat）
 python tools/unity.py stage stage_tall -cat -startX -6.3       # 実機用の場面（Assets/DevData/stage_tall.unity）
