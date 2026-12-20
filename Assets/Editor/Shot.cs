@@ -17,6 +17,7 @@ namespace Window.EditorTools
     ///   -game "x,高さ,奥行き"   ゲームの視点（真横、水平）で撮る。高さと奥行きは撮影の線からのずれ
     ///   -kmh 80 -shutter 250   ゲームの視点での速さと露光時間（1/250秒）。ぶれの長さが決まる
     ///   -ninja "x,y,z,身長"     仮の忍者を立てる。x は画面の真ん中からのずれ、y と z は Unity の座標（m）
+    ///   -film "秒,fps"          -game の位置から -kmh の速さで進みながら連続で撮る（shots/名前_film/）
     ///   -stage                 組み立てた場面（Assets/DevData/名前.unity）を、Unity のカメラを通して撮る
     /// </summary>
     public static class Shot
@@ -79,30 +80,46 @@ namespace Window.EditorTools
                 float kmh = Num(Arg("-kmh") ?? "0");
                 float shutter = Num(Arg("-shutter") ?? "250");
                 view.ShutterTravel = kmh / 3.6f / shutter;
-                List<SplatSprite> sprites = null;
                 string ninja = Arg("-ninja");
-                if (ninja != null)
+                var tex = PlaceholderNinja.Create();
+                List<SplatSprite> Sprites(float camX)
                 {
+                    if (ninja == null) return null;
                     string[] q = ninja.Split(',');
-                    var tex = PlaceholderNinja.Create();
                     float tall = Num(q[3]);
-                    sprites = new List<SplatSprite>
+                    return new List<SplatSprite>
                     {
                         new SplatSprite
                         {
                             Texture = tex, Tint = Color.white,
-                            Position = new Vector3(pos.x + Num(q[0]), Num(q[1]), Num(q[2])),
+                            Position = new Vector3(camX + Num(q[0]), Num(q[1]), Num(q[2])),
                             Size = new Vector2(tall * tex.width / tex.height, tall),
                         },
                     };
                 }
+
+                string film = Arg("-film");
+                if (film != null)
+                {
+                    string[] f = film.Split(',');
+                    float fps = Num(f[1]);
+                    int frames = Mathf.RoundToInt(Num(f[0]) * fps);
+                    Directory.CreateDirectory($"shots/{name}_film");
+                    for (int i = 0; i < frames; i++)
+                    {
+                        view.Position = pos + new Vector3(i * kmh / 3.6f / fps, 0f, 0f);
+                        Save(cloud, material, spriteMaterial, view, Sprites(view.Position.x), 1920, 1080, $"shots/{name}_film/{i:0000}.png", false);
+                    }
+                    Debug.Log($"[Shot] shots/{name}_film/ {frames} コマ");
+                    return;
+                }
                 string tag = Arg("-tag") ?? $"{p[0]}_{p[1]}_{p[2]}";
-                Save(cloud, material, spriteMaterial, view, sprites, 1920, 1080, $"shots/{name}_game_{tag}.png");
+                Save(cloud, material, spriteMaterial, view, Sprites(pos.x), 1920, 1080, $"shots/{name}_game_{tag}.png");
             }
         }
 
         static void Save(SplatCloud cloud, Material material, Material spriteMaterial, in SplatView view,
-            List<SplatSprite> sprites, int w, int h, string path)
+            List<SplatSprite> sprites, int w, int h, string path, bool log = true)
         {
             var rt = SplatDraw.CreateTarget(w, h);
             var watch = System.Diagnostics.Stopwatch.StartNew();
@@ -120,7 +137,7 @@ namespace Window.EditorTools
                 px[i] = c;
             }
             File.WriteAllBytes(path, tex.EncodeToPNG());
-            Debug.Log($"[Shot] {path} {watch.ElapsedMilliseconds} ms");
+            if (log) Debug.Log($"[Shot] {path} {watch.ElapsedMilliseconds} ms");
             UnityEngine.Object.DestroyImmediate(tex);
             rt.Release();
         }

@@ -4,6 +4,8 @@
     python tools/unity.py test    # EditMode のテスト
     python tools/unity.py shot <名前> [-views 0,8,16] [-game x,高さ,奥行き] [-stage]   # 3DGS を shots/ に撮る
     python tools/unity.py stage <名前> -line 高さ,奥行き -eye 高さ,奥行き             # 再生できる場面を組み立てる
+    python tools/unity.py film <名前> -game x,高さ,奥行き -kmh 40 -film 秒,fps [-ninja ...]   # 動画（shots/<名前>_film.mp4）
+    python tools/unity.py android <名前>                                             # 開発用の Android 版（Builds/window-dev.apk）
 """
 import subprocess
 import sys
@@ -58,13 +60,36 @@ def shot(name: str, *rest: str) -> int:
     return code
 
 
+def film(name: str, *rest: str) -> int:
+    import shutil
+    frames = ROOT / "shots" / f"{name}_film"
+    shutil.rmtree(frames, ignore_errors=True)
+    code = shot(name, *rest)
+    if code != 0:
+        return code
+    fps = rest[rest.index("-film") + 1].split(",")[1]
+    out = ROOT / "shots" / f"{name}_film.mp4"
+    code = subprocess.run(["ffmpeg", "-y", "-loglevel", "error", "-framerate", fps, "-i", str(frames / "%04d.png"),
+                           "-c:v", "libx264", "-pix_fmt", "yuv420p", "-crf", "18", str(out)]).returncode
+    print("film:", out if code == 0 else "ffmpeg が失敗")
+    return code
+
+
 def stage(name: str, *rest: str) -> int:
     code = run("stage", "-quit", "-executeMethod", "Window.EditorTools.StageBuilder.Run", "-splat", name, *rest)
     print("stage:", f"Assets/DevData/{name}.unity" if code == 0 else f"失敗 ({code})。Logs/stage.log を見る")
     return code
 
 
-COMMANDS = {"setup": setup, "test": test, "shot": shot, "stage": stage}
+def android(name: str) -> int:
+    code = run("android", "-quit", "-buildTarget", "Android", "-executeMethod", "Window.EditorTools.AndroidBuild.Run", "-splat", name)
+    for line in (LOGS / "android.log").read_text(encoding="utf-8", errors="replace").splitlines():
+        if line.startswith("[Build]"):
+            print(line)
+    return code
+
+
+COMMANDS = {"setup": setup, "test": test, "shot": shot, "film": film, "stage": stage, "android": android}
 
 if __name__ == "__main__":
     if len(sys.argv) < 2 or sys.argv[1] not in COMMANDS:

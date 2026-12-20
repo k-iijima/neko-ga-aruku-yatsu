@@ -43,6 +43,7 @@ namespace Window.EditorTools
             stage.eyeDepthOffset = Num(eye[1]);
             stage.startX = Num(Arg("-startX") ?? "0");
             stage.enabled = true;
+            go.AddComponent<FrameProbe>();
 
             string path = $"Assets/DevData/{name}.unity";
             EditorSceneManager.SaveScene(scene, path);

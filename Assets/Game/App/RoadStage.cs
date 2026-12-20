@@ -39,6 +39,7 @@ namespace Window.App
         RenderTexture _target;
         Texture2D _ninja;
         GameObject _quad;
+        Mesh _quadMesh;
         Camera _camera;
         readonly Runner _runner = new Runner();
         readonly List<SplatSprite> _sprites = new List<SplatSprite>(1);
@@ -57,14 +58,19 @@ namespace Window.App
             _ninja = PlaceholderNinja.Create();
             _ninja.hideFlags = HideFlags.HideAndDontSave;
 
-            _quad = GameObject.CreatePrimitive(PrimitiveType.Quad);
-            _quad.name = "Present";
-            _quad.hideFlags = HideFlags.HideAndDontSave;
-            DestroyImmediate(_quad.GetComponent<Collider>());
+            // 画面いっぱいの板。位置は Present.shader が決めるので、ここでは視界から省かれない大きさにするだけ
+            _quadMesh = new Mesh { hideFlags = HideFlags.HideAndDontSave };
+            _quadMesh.SetVertices(new[]
+            {
+                new Vector3(-0.5f, -0.5f), new Vector3(0.5f, -0.5f), new Vector3(0.5f, 0.5f), new Vector3(-0.5f, 0.5f),
+            });
+            _quadMesh.SetTriangles(new[] { 0, 2, 1, 0, 3, 2 }, 0);
+            _quadMesh.bounds = new Bounds(Vector3.zero, Vector3.one * 1000f);
+            _quad = new GameObject("Present") { hideFlags = HideFlags.HideAndDontSave };
             _quad.transform.SetParent(transform, false);
             _quad.transform.localPosition = new Vector3(0f, 0f, 1f);
-            _quad.transform.localScale = new Vector3(100f, 100f, 1f);   // 視界から外れて省かれないように大きくする
-            _quad.GetComponent<MeshRenderer>().sharedMaterial = _present;
+            _quad.AddComponent<MeshFilter>().sharedMesh = _quadMesh;
+            _quad.AddComponent<MeshRenderer>().sharedMaterial = _present;
 
             RenderPipelineManager.beginCameraRendering += OnBeginCamera;
         }
@@ -76,7 +82,7 @@ namespace Window.App
             _cloud = null;
             if (_target != null) _target.Release();
             _target = null;
-            foreach (Object o in new Object[] { _quad, _splat, _sprite, _present, _ninja })
+            foreach (Object o in new Object[] { _quad, _quadMesh, _splat, _sprite, _present, _ninja })
                 if (o != null) DestroyImmediate(o);
         }
 
