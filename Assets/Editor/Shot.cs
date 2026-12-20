@@ -37,6 +37,7 @@ namespace Window.EditorTools
     ///                          車（カメラ）は -kmh で進み、ネコは -ninja の x のずれの位置を保とうとして追いかける
     ///   -moves "0:1,6:0,8:-1"    -phys で、その秒から進む向きを変える（右 1、左 -1、止まる 0）。なければ右へ歩き続ける
     ///   -visitor "フォルダ,屋根x,着地x,きっかけx"   -phys で、奥の屋根から別のネコを跳び乗らせる（試作）
+    ///   -wires 1                 -phys で、描き足す電線を描く
     ///   -grain 0.5               -phys で、塀の肌の模様を重ねる（値は強さ）
     ///   -follow 0.4              写す範囲を、ネコの上下に合わせてずらす。値は、ネコの体の中心を置く画面の高さ（下から 0〜1）。
     ///                          カメラの位置と向きは変えず、写す範囲だけをなめらかに動かす
@@ -354,6 +355,9 @@ namespace Window.EditorTools
                 var size = JsonUtility.FromJson<GrainSize>(File.ReadAllText($"Assets/DevData/{name}.detail.json"));
                 grainSize = new Vector2(size.width_m, size.height_m);
             }
+            // -wires 1 は、描き足す電線（Assets/DevData/名前.wires.json、tools/splat_wires.py）を描く
+            WireSet wires = Arg("-wires") != null && File.Exists($"Assets/DevData/{name}.wires.json")
+                ? new WireSet(JsonUtility.FromJson<WireData>(File.ReadAllText($"Assets/DevData/{name}.wires.json"))) : null;
             var sprites = new List<SplatSprite>();
             for (int i = 0; i < frames; i++)
             {
@@ -374,6 +378,11 @@ namespace Window.EditorTools
                 view.GroundHeight = baseView.GroundHeight;
                 sprites.Clear();
                 director.Sprites(sprites, view.Position.y);
+                if (wires != null)
+                {
+                    wires.Sprites(sprites);
+                    sprites.Sort((p, q) => q.Position.z.CompareTo(p.Position.z));
+                }
                 if (Arg("-roofmarks") != null)
                 {
                     // 拾った屋根の縁に、赤い印（10cm 角）を描く。位置が景色の屋根に合っているかを目で確かめる

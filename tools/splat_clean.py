@@ -7,8 +7,9 @@
 
 電線のような細い物は、横へ動くだけの映像からは奥行きが決まらない。学習は、細長い粒を何本も少しずつずらして
 置いて帳尻を合わせるので、見る位置が少し変わると、放射状の筋や二重の線になって見える。
-ここでは、画面の中で長く伸びる細長い粒のうち、学習に使ったコマの上で「まわりが空」の所にある物だけを消す。
-屋根の縁や雨どいも細長い粒でできているが、まわりが空でないので残る。電線そのものも消える。
+ここでは、学習に使ったコマの上で「まわりが空」の所にある、細長い粒と、空の色でない粒（葉を除く）を消す。
+中途半端に残った線は、ないより汚く見える。屋根の縁や電柱は、まわりが空でないので残る。電線そのものは全部消える。
+締まった電線は、別に描き足す。
 """
 import json
 import shutil
@@ -21,8 +22,9 @@ import numpy as np
 
 ROOT = Path(__file__).resolve().parent.parent
 SPLAT = np.dtype([("pos", "<f4", 3), ("cov_a", "<f4", 3), ("cov_b", "<f4", 3), ("color", "u1", 4)])
-LONG = 0.05              # 3σ の長さ ÷ 奥行き。これ以上なら、画面の中で長く伸びる（画角40度、幅1920で約130画素）
+LONG = 0.03              # 3σ の長さ ÷ 奥行き。これ以上なら、画面の中で長く伸びる（画角40度、幅1920で約130画素）
 THIN = 8.0               # 長さ ÷ 太さ。これ以上なら細長い
+DEEP = 0.6               # 細長くない粒を消すのは、まわりのこの割合を超えて空のときだけ
 SKY = 0.5                # まわり（25画素角）のうち、空の画素がこの割合を超えていれば「空にある」
 
 
@@ -41,11 +43,20 @@ def main() -> None:
     cov[:, 0, 0], cov[:, 0, 1], cov[:, 0, 2] = s["cov_a"][:, 0], s["cov_a"][:, 1], s["cov_a"][:, 2]
     cov[:, 1, 1], cov[:, 1, 2], cov[:, 2, 2] = s["cov_b"][:, 0], s["cov_b"][:, 1], s["cov_b"][:, 2]
     cov[:, 1, 0], cov[:, 2, 0], cov[:, 2, 1] = cov[:, 0, 1], cov[:, 0, 2], cov[:, 1, 2]
-    w = np.linalg.eigvalsh(cov)
+    w, vec = np.linalg.eigh(cov)
+    axis = vec[:, :, 2]                       # いちばん長い向き
     long_, mid = np.sqrt(np.maximum(w[:, 2], 0)), np.sqrt(np.maximum(w[:, 1], 1e-12))
-    needle = np.nonzero((3 * long_ / np.maximum(p[:, 2], 0.5) > LONG) & (long_ / mid > THIN))[0]
+    c = s["color"].astype(np.float32)
+    needle = (3 * long_ / np.maximum(p[:, 2], 0.5) > LONG) & (long_ / mid > THIN)
+    # 空の色でない粒（電線の芯、その白っぽい縁、アンテナ）。葉（緑）は残す。色は r, g, b の順
+    blue = (c[:, 2] > c[:, 0] + 18) & (c[:, 2] > 150)
+    leafy = c[:, 1] > 1.06 * np.maximum(c[:, 0], c[:, 2])
+    odd = ~blue & ~leafy & (c[:, 3] > 8)
+    # 空の色をした細い筋も、まわりがほとんど空なら消す（電柱から放射状に伸びる、薄い光の筋）
+    odd |= (3 * long_ / np.maximum(p[:, 2], 0.5) > LONG * 0.5) & (long_ / mid > THIN * 0.5)
+    pick = np.nonzero(needle | odd)[0]
 
-    votes, seen = np.zeros(len(needle)), np.zeros(len(needle))
+    votes, deep, seen = np.zeros(len(pick)), np.zeros(len(pick)), np.zeros(len(pick))
     for v in json.loads((data / f"{name}.views.json").read_text(encoding="utf-8"))["views"]:
         img = cv2.imread(v["image"])
         if img is None:
@@ -55,18 +66,28 @@ def main() -> None:
         around = cv2.blur(((b > r + 18) & (b > 150)).astype(np.float32), (25, 25))
         rot = np.array(v["worldToView"], np.float32).reshape(-1)
         rot = rot.reshape(4, 4)[:3, :3] if rot.size == 16 else rot.reshape(3, 3)
-        t = (p[needle] - np.array(v["pos"], np.float32)) @ rot.T
-        z = np.maximum(t[:, 2], 0.5)
-        px, py = v["fx"] * t[:, 0] / z + v["cx"], h - (v["fy"] * t[:, 1] / z + v["cyUp"])
-        ok = (t[:, 2] > 0.5) & (px >= 0) & (px < wd) & (py >= 0) & (py < h)
-        xi, yi = np.clip(px.astype(int), 0, wd - 1), np.clip(py.astype(int), 0, h - 1)
-        votes[ok] += around[yi[ok], xi[ok]] > SKY
-        seen[ok] += 1
-    gone = needle[(seen >= 2) & (votes / np.maximum(seen, 1) > 0.5)]
+        # 細長い粒は、中心が木や屋根の陰にあっても、先が空へ伸びていることがある。長い向きに沿って5か所で見る
+        for along in (-2.0, -1.0, 0.0, 1.0, 2.0):
+            at = p[pick] + axis[pick] * (long_[pick] * along)[:, None] * needle[pick][:, None]
+            if along != 0.0 and not needle[pick].any():
+                continue
+            t = (at - np.array(v["pos"], np.float32)) @ rot.T
+            z = np.maximum(t[:, 2], 0.5)
+            px, py = v["fx"] * t[:, 0] / z + v["cx"], h - (v["fy"] * t[:, 1] / z + v["cyUp"])
+            ok = (t[:, 2] > 0.5) & (px >= 0) & (px < wd) & (py >= 0) & (py < h)
+            if along != 0.0:
+                ok &= needle[pick]
+            xi, yi = np.clip(px.astype(int), 0, wd - 1), np.clip(py.astype(int), 0, h - 1)
+            votes[ok] += around[yi[ok], xi[ok]] > SKY
+            deep[ok] += around[yi[ok], xi[ok]] > DEEP
+            seen[ok] += 1
+    often = seen >= 1
+    # 細長い粒は、まわりの半分が空なら消す。そうでない粒は、まわりがほとんど空のときだけ消す（電柱や屋根の縁を残すため）
+    gone = pick[often & np.where(needle[pick], votes / np.maximum(seen, 1) > 0.2, deep / np.maximum(seen, 1) > 0.6)]
     for i in gone:
         raw[start + 40 * int(i) + 39] = 0       # 不透明度を 0 にする（並びは変えない）
     path.write_bytes(raw)
-    print(f"細長い粒 {len(needle):,} 個のうち、空にある {len(gone):,} 個を消した（全体 {count:,} 個）-> {path}")
+    print(f"空にある、細長い粒と空の色でない粒を {len(gone):,} 個消した（全体 {count:,} 個）-> {path}")
 
 
 if __name__ == "__main__":
