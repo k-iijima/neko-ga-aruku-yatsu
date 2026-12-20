@@ -53,7 +53,8 @@ namespace Window.App
         Mesh _quadMesh;
         Camera _camera;
         float _lastViewTime = -1f, _pressY;
-        bool _flicked;
+        bool _flicked, _onButton;
+        Texture2D _hissIcon;
         const float FlickUp = 0.08f;       // 押したまま、画面の高さのこの割合だけ上へ動かしたら跳ぶ
         readonly List<SplatSprite> _sprites = new List<SplatSprite>(4);
 
@@ -134,12 +135,16 @@ namespace Window.App
             if (Input.GetKey(KeyCode.RightArrow) || Input.GetKey(KeyCode.D)) move = 1;
             else if (Input.GetKey(KeyCode.LeftArrow) || Input.GetKey(KeyCode.A)) move = -1;
             if (Input.GetKeyDown(KeyCode.Space) || Input.GetKeyDown(KeyCode.UpArrow)) _director.Jump();
+            if (Input.GetKeyDown(KeyCode.H) || Input.GetKeyDown(KeyCode.DownArrow)) _director.Hiss();
             if (Input.GetMouseButtonDown(0))
             {
                 _pressY = Input.mousePosition.y;
                 _flicked = false;
+                // 威嚇のボタンを押したら、その押し方では歩かない
+                _onButton = HissButton().Contains(new Vector2(Input.mousePosition.x, Screen.height - Input.mousePosition.y));
+                if (_onButton) _director.Hiss();
             }
-            if (Input.GetMouseButton(0))
+            if (Input.GetMouseButton(0) && !_onButton)
             {
                 move = Input.mousePosition.x >= Screen.width * 0.5f ? 1 : -1;
                 if (!_flicked && Input.mousePosition.y - _pressY > Screen.height * FlickUp)
@@ -149,6 +154,55 @@ namespace Window.App
                 }
             }
             _director.Move = move;
+        }
+
+        /// <summary>威嚇のボタンの場所（画面の右下。左上が原点の画素）。大きさは画面の高さの 16%。</summary>
+        Rect HissButton()
+        {
+            float size = Screen.height * 0.16f, margin = Screen.height * 0.05f;
+            return new Rect(Screen.width - size - margin, Screen.height - size - margin, size, size);
+        }
+
+        /// <summary>
+        /// 威嚇のボタン。画面に文字を出さない決まりなので、絵だけで示す（開いた口と、上下の牙）。
+        /// 景色の邪魔にならないように、半透明にする。
+        /// </summary>
+        void OnGUI()
+        {
+            if (!Application.isPlaying || _director == null) return;
+            if (_hissIcon == null) _hissIcon = HissIcon(128);
+            var old = GUI.color;
+            GUI.color = new Color(1f, 1f, 1f, _director.Motion.Hissing ? 0.9f : 0.55f);
+            GUI.DrawTexture(HissButton(), _hissIcon);
+            GUI.color = old;
+        }
+
+        static Texture2D HissIcon(int n)
+        {
+            var tex = new Texture2D(n, n, TextureFormat.RGBA32, false) { hideFlags = HideFlags.HideAndDontSave, filterMode = FilterMode.Bilinear };
+            var px = new Color32[n * n];
+            for (int y = 0; y < n; y++)
+            {
+                for (int x = 0; x < n; x++)
+                {
+                    float u = (x + 0.5f) / n * 2f - 1f, v = (y + 0.5f) / n * 2f - 1f, r = Mathf.Sqrt(u * u + v * v);
+                    float disc = Mathf.Clamp01((1f - r) * n * 0.5f);
+                    float ring = Mathf.Clamp01((0.06f - Mathf.Abs(r - 0.92f)) * n * 0.5f);
+                    // 開いた口: 横長の楕円。その中に、上から2本、下から2本の牙
+                    bool mouth = u * u / 0.36f + v * v / 0.16f < 1f;
+                    float ax = Mathf.Abs(u);
+                    bool upper = mouth && v > 0.02f && Mathf.Abs(ax - 0.26f) < (0.34f - v) * 0.32f;
+                    bool lower = mouth && v < -0.02f && Mathf.Abs(ax - 0.14f) < (0.30f + v) * 0.30f;
+                    float a = disc * 0.35f;
+                    byte c = 255;
+                    if (mouth && !upper && !lower) { a = disc * 0.85f; c = 40; }
+                    if (ring > 0f) { a = Mathf.Max(a, ring * disc); c = 255; }
+                    px[y * n + x] = new Color32(c, c, c, (byte)(a * 255f));
+                }
+            }
+            tex.SetPixels32(px);
+            tex.Apply(false);
+            return tex;
         }
 
         void OnBeginCamera(ScriptableRenderContext context, Camera cam)

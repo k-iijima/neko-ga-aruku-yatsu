@@ -1,6 +1,6 @@
 """空に伸びた、針のように細長い粒を消す。電線のまわりの放射状の筋や、線の横に出る薄い影の線を減らす。
 
-    python tools/splat_clean.py <名前>
+    python tools/splat_clean.py <名前> [--erase x始,x終,奥行き始,奥行き終,高さ ...]
 
 入力は Assets/DevData/<名前>.bytes と .views.json（学習に使った視点と、そのコマの場所）。
 最初に流したときに、元のファイルを <名前>.orig.bytes として残し、以後はそれを元に作り直す。
@@ -84,6 +84,13 @@ def main() -> None:
     often = seen >= 1
     # 細長い粒は、まわりの半分が空なら消す。そうでない粒は、まわりがほとんど空のときだけ消す（電柱や屋根の縁を残すため）
     gone = pick[often & np.where(needle[pick], votes / np.maximum(seen, 1) > 0.2, deep / np.maximum(seen, 1) > 0.6)]
+    # --erase x始,x終,奥行き始,奥行き終,高さ は、その箱の中の空の色でない粒を、場所を決めて消す。
+    # 遠くの細い電柱のように、まわりに木や屋根が重なって「空にある」と判定しきれない物に使う
+    boxes = [[float(v) for v in sys.argv[i + 1].split(",")] for i, a in enumerate(sys.argv) if a == "--erase"]
+    for x0, x1, z0, z1, y0 in boxes:
+        inside = (p[:, 0] >= x0) & (p[:, 0] <= x1) & (p[:, 2] >= z0) & (p[:, 2] <= z1) & (p[:, 1] >= y0) & ~leafy & ~blue
+        thin_blue = (p[:, 0] >= x0) & (p[:, 0] <= x1) & (p[:, 2] >= z0) & (p[:, 2] <= z1) & (p[:, 1] >= y0) & (long_ / mid > 3.0)
+        gone = np.union1d(gone, np.nonzero(inside | thin_blue)[0])
     for i in gone:
         raw[start + 40 * int(i) + 39] = 0       # 不透明度を 0 にする（並びは変えない）
     path.write_bytes(raw)

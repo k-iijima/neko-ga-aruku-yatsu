@@ -203,5 +203,16 @@
       0.3
     ],
     "prompt": "A view like a profile shot taken with a very long telephoto lens from far away, so there is no perspective change: the cat stays exactly the same size in the frame from the first frame to the last. The cat starts sitting upright on the edge of an invisible roof in the upper left of the frame, in the pose of the image, looking down. It notices something below, stands up on all four legs, steps to the very edge, lowers its front body and gathers its hind legs, then jumps down and to the right in one clean arc: front paws stretched out ahead, body extended, tail up for balance, turning in the air so that by the time it lands it is seen exactly from the side, facing right. It lands in the lower right of the frame on the top of an invisible wall, front paws first, hind paws following, crouching low to absorb the landing, then straightens up and stands still, seen exactly from the side, facing right. The roof and the wall are exactly the same pure green as the background, so they are completely invisible: draw no roof, no wall, no edge, no floor, no line and no shadow. The camera is completely fixed for the whole video: it does not follow the cat, does not pan, tilt, zoom or dolly. Photorealistic real orange tabby cat, exactly the same cat as in the image, natural anatomy, weight and timing of a real cat, real fur that moves and ripples with the motion, whiskers and tail reacting naturally. The background stays a perfectly flat, uniform pure green screen for the whole video: no objects, no scenery, no text. Bright even daylight, sharp, no motion blur, no cuts. No sound needed."
+  },
+  "cat_5_hiss": {
+    "reference": "tools/refs/cat_5_stand.png",
+    "duration": "5s",
+    "resolution": "720p",
+    "scale": 0.42,
+    "place": [
+      0.5,
+      0.55
+    ],
+    "prompt": "A flat profile view, like a shot taken with a very long telephoto lens from far away: the cat stays exactly the same size and in the same place in the frame from the first frame to the last. The cat stands on an invisible floor, seen exactly from the side, facing right. All four paws stay planted where they are. It suddenly notices a threat ahead and hisses at it: it stiffens, lowers its head and shoulders a little, arches its back upward, the fur along its spine and tail stands on end, its tail puffs up, its ears flatten backward, and it opens its mouth wide showing its teeth and tongue in a real cat hiss aimed to the right, holding the hiss for about a second with its whiskers pushed forward. Then it closes its mouth, its back and fur slowly settle, its ears come forward again and it returns to the calm standing pose it started in. It does not walk, turn, sit, jump or look at the camera. The floor is exactly the same pure green as the background, so it is completely invisible: draw no floor, no line and no shadow. The camera is completely fixed: it does not pan, tilt, zoom or dolly. Photorealistic real orange tabby cat, exactly the same cat as in the image, natural anatomy, weight and timing of a real cat, real fur that moves and ripples with the motion, whiskers and tail reacting naturally. The background stays a perfectly flat, uniform pure green screen for the whole video: no objects, no scenery, no text. Bright even daylight, sharp, no motion blur, no cuts. No sound needed."
   }
 }

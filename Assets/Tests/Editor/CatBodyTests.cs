@@ -439,6 +439,27 @@ namespace Window.Tests
             }
         }
 
+        // 威嚇の間は体を進めず、終わったら歩きに戻る。振り向きとは同時に始められない
+        [Test]
+        public void HissHoldsThenReturnsToWalk()
+        {
+            var t = Ground(x => 1f);
+            var b = new CatBody(t, 5f, 2f);
+            var m = new CatMotion { WalkLoopSeconds = 1.2f };
+            m.WalkEntry[(int)CatClip.Hiss] = 0.4f;
+            m.Advance(b, Dt);
+            Assert.IsTrue(m.BeginHiss());
+            Assert.IsFalse(m.BeginHiss());
+            Assert.IsFalse(m.BeginTurn());
+            for (float s = 0f; s < CatMotion.HissSeconds * 0.5f; s += Dt) { b.Step(t, Dt, 0f, 0f); m.Advance(b, Dt); }
+            Assert.AreEqual(CatClip.Hiss, m.Clip);
+            Assert.AreEqual(0.5f, m.Time, 0.05f);
+            for (float s = 0f; s < CatMotion.HissSeconds * 0.6f; s += Dt) { b.Step(t, Dt, 0f, 0f); m.Advance(b, Dt); }
+            Assert.AreNotEqual(CatClip.Hiss, m.Clip);
+            Assert.IsFalse(m.Hissing);
+            Assert.AreEqual(1, m.Facing);
+        }
+
         // 狭い切れ目は、降りずに跳び越す
         [Test]
         public void PilotLeapsOverANarrowGap()

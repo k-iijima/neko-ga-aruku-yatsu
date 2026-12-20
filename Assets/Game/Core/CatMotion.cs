@@ -2,7 +2,7 @@ using System;
 
 namespace Window.Core
 {
-    public enum CatClip { Walk, Run, Air, Fall, Land, Squeeze, JumpUp, JumpDown, Turn, Idle, JumpOver }
+    public enum CatClip { Walk, Run, Air, Fall, Land, Squeeze, JumpUp, JumpDown, Turn, Idle, JumpOver, Hiss }
 
     /// <summary>体の状態から、どの動きの何秒目を見せるかを決める。</summary>
     public sealed class CatMotion
@@ -14,6 +14,7 @@ namespace Window.Core
         public const float LandSeconds = 0.7f;
         public const float FallAfter = 0.12f;        // 跳ばずに足場を失ってから、落下の動きに変えるまで（秒）
         public const float IdleAfter = 0.15f;        // 止まってから、止まっている間の動き（しっぽ、耳、呼吸）に変えるまで（秒）
+        public const float HissSeconds = 1.8f;       // 威嚇（背を丸めてシャーと言う）にかかる秒数
         public const float TurnSeconds = 0.7f;       // 振り向くのにかかる秒数。実物のネコが、その場で向きを変える速さ
 
         /// <summary>
@@ -28,7 +29,7 @@ namespace Window.Core
         /// ほかの動きから歩きに戻るとき、歩きの1周のどこから始めるか（0〜1。動きごと）。その動きの最後の姿勢に、
         /// いちばん近い歩きの姿勢から続ける。決まった所から始めると、脚の位置が合わずに絵が跳ぶ。
         /// </summary>
-        public readonly float[] WalkEntry = new float[11];
+        public readonly float[] WalkEntry = new float[12];
         /// <summary>歩きの1周の中の、今の位置（0〜1）。</summary>
         public float WalkPhase => WalkLoopSeconds > 0f ? Time / WalkLoopSeconds % 1f : 0f;
         /// <summary>向いている向き。右が 1、左が -1。止まっている間は、最後に動いた向きのまま。</summary>
@@ -51,12 +52,23 @@ namespace Window.Core
         /// </summary>
         public bool BeginTurn()
         {
-            if ((Clip != CatClip.Walk && Clip != CatClip.Idle) || Turning) return false;
+            if ((Clip != CatClip.Walk && Clip != CatClip.Idle) || Turning || Hissing) return false;
             _turn = TurnSeconds;
             return true;
         }
 
-        float _land, _gaitHold, _turn, _still;
+        /// <summary>威嚇している最中か。その間は体を進めない。</summary>
+        public bool Hissing => _hiss > 0f;
+
+        /// <summary>その場で威嚇を始める。歩きの絵のとき（止まっていても）だけ始められる。</summary>
+        public bool BeginHiss()
+        {
+            if ((Clip != CatClip.Walk && Clip != CatClip.Idle) || Turning || Hissing) return false;
+            _hiss = HissSeconds;
+            return true;
+        }
+
+        float _land, _gaitHold, _turn, _still, _hiss;
         bool _jumped;
         float _lastX = float.NaN;
 
@@ -89,9 +101,20 @@ namespace Window.Core
                     next = CatClip.Walk;
                 }
             }
+            else if (Hissing && body.Grounded && body.Maneuver == CatManeuver.None)
+            {
+                next = CatClip.Hiss;
+                _hiss -= dt;
+                if (_hiss <= 0f)
+                {
+                    _hiss = 0f;
+                    next = CatClip.Walk;
+                }
+            }
             else if (body.Maneuver != CatManeuver.None)
             {
                 _turn = 0f;
+                _hiss = 0f;
                 next = body.Maneuver == CatManeuver.JumpUp ? CatClip.JumpUp
                     : body.Maneuver == CatManeuver.JumpOver ? CatClip.JumpOver : CatClip.JumpDown;
             }
@@ -144,6 +167,9 @@ namespace Window.Core
                     break;
                 case CatClip.Turn:
                     Time = 1f - _turn / TurnSeconds;
+                    break;
+                case CatClip.Hiss:
+                    Time = 1f - _hiss / HissSeconds;
                     break;
                 case CatClip.JumpUp:
                 case CatClip.JumpDown:

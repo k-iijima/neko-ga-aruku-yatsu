@@ -58,7 +58,7 @@ namespace Window.App
         float _leftover, _centreUp, _centreX, _shiftVelocity, _shiftVelocityX, _followX = -1f, _cameraX, _look = 1f, _standPhase;
         const float StandSlack = 0.04f;               // 足がそろったとみなす幅（歩きの1周を 1 として）
         const float CameraLag = 0.25f, LookLag = 0.6f;
-        bool _viewStarted;
+        bool _viewStarted, _wantHiss;
         CatClip _last = CatClip.Walk, _shown = CatClip.Walk;
         Texture2D _blob, _shownTex, _fadeTex;
         Vector2 _shownOffset, _shownSize, _shownAt, _fadeOffset, _fadeSize, _fadeAt;
@@ -90,6 +90,18 @@ namespace Window.App
             foreach (var (clip, _) in CatClips.Names) Motion.WalkEntry[(int)clip] = clips[clip].Meta.exit_phase;
         }
 
+        /// <summary>
+        /// 人の入力で威嚇する。受け付けたら true。歩いている途中なら、足がそろう所まで歩いてから始める。
+        /// 空中と、跳び乗る・降りる・振り向くの最中は受け付けない。
+        /// </summary>
+        public bool Hiss()
+        {
+            if (!Body.Grounded || Body.Maneuver != CatManeuver.None || Motion.Turning || Motion.Hissing) return false;
+            if (Motion.Clip != CatClip.Walk && Motion.Clip != CatClip.Idle) return false;
+            _wantHiss = true;
+            return true;
+        }
+
         /// <summary>人の入力で跳ぶ。跳べたら true。進んでいる向き（止まっていれば、向いている向き）へ跳ぶ。</summary>
         public bool Jump()
         {
@@ -111,6 +123,27 @@ namespace Window.App
                 bool acting = side != 0;
                 // 向きを変えるときは、その場で振り向いてから歩き出す。歩いている途中なら、足がそろう所まで歩いてから振り向く。
                 // 空中と、跳び乗る・降りるの最中は、向きを変えない
+                if (_wantHiss && !Motion.Hissing)
+                {
+                    bool can = Body.Grounded && Body.Maneuver == CatManeuver.None && !Motion.Turning
+                        && (Motion.Clip == CatClip.Walk || Motion.Clip == CatClip.Idle);
+                    if (!can) _wantHiss = false;
+                    else if (Motion.Clip == CatClip.Idle || Ready(CatClip.Hiss) || Body.Blocked || Mathf.Abs(Body.Vx) < 0.02f)
+                    {
+                        Motion.BeginHiss();
+                        _wantHiss = false;
+                    }
+                    else
+                    {
+                        side = Motion.Facing;      // 足がそろう所まで歩く
+                        acting = false;
+                    }
+                }
+                if (Motion.Hissing)
+                {
+                    side = 0;
+                    acting = false;
+                }
                 if (Motion.Turning) side = 0;
                 else if (side != 0 && side != Motion.Facing)
                 {
@@ -186,7 +219,7 @@ namespace Window.App
         {
             var clip = _clips[Motion.Clip];
             bool path = Motion.Clip == CatClip.JumpUp || Motion.Clip == CatClip.JumpDown || Motion.Clip == CatClip.JumpOver;
-            bool once = Motion.Clip == CatClip.Air || Motion.Clip == CatClip.Land || Motion.Clip == CatClip.Turn || path;
+            bool once = Motion.Clip == CatClip.Air || Motion.Clip == CatClip.Land || Motion.Clip == CatClip.Turn || Motion.Clip == CatClip.Hiss || path;
             float cm = clip.Mpp(_s.Mpp);
             int n = clip.Frames.Count;
             int frame = once ? Mathf.Min(n - 1, Mathf.RoundToInt(Motion.Time * (n - 1))) : Mathf.FloorToInt(Motion.Time * clip.Fps) % n;
