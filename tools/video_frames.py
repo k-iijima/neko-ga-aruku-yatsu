@@ -15,6 +15,8 @@
         少しずつ寄っていくことがある（跳び乗る動画で約1.4倍、降りる動画で約1.65倍）。体の面積の平方根がコマに対して
         まっすぐ増えるとみなして、その分だけ各コマを縮め、通り道も画面の真ん中を中心に縮める
         --match <動きの名前> は、最初の数コマの体の面積が、その動き（歩きなど）と同じ実寸になるように倍率を決める
+        --rootmotion は、カメラを固定して画面を横切らせた歩き用。足の動きでなく、体が実際に進んだ速さ（重心の横の動き）を
+        ground_px_per_frame にする。その場で歩かせた動画より、歩幅が実物に近い（0.37m。その場歩きは 0.26〜0.29m）
 
 くり返す動きでは、着いている足が1コマに何画素うしろへ動くか（ground_px_per_frame）も測って meta.json に書く。
 これが「この絵を1コマ進めたら、体は地面の上をどれだけ進むべきか」で、ゲームでは進んだ距離に合わせて絵を進める。
@@ -110,6 +112,11 @@ def write(name: str, loop: list) -> None:
         fit = np.polyval(np.polyfit(np.arange(len(loop)), size, 1), np.arange(len(loop)))
         zoom = fit[0] / fit
         print(f"大きさの直し: 最後のコマを {zoom[-1]:.2f} 倍に縮める")
+    root_speed = 0.0
+    if "--rootmotion" in sys.argv:
+        xs = np.array([np.nonzero(f[..., 3] > 128)[1].mean() for f in loop])
+        xs = w / 2 + (xs - w / 2) * zoom
+        root_speed = float(np.polyfit(np.arange(len(xs)), xs, 1)[0])
     path = None
     if "--path" in sys.argv:
         cs = np.array([[np.nonzero(f[..., 3] > 128)[1].mean(), np.nonzero(f[..., 3] > 128)[0].mean()] for f in loop])
@@ -140,7 +147,7 @@ def write(name: str, loop: list) -> None:
         loop = [cv2.warpAffine(f, np.float32([[1, 0, 0], [0, 1, base - lo]]), (w, h), flags=cv2.INTER_NEAREST,
                                borderValue=(0, 0, 0, 0)) for f, lo in zip(loop, lows)]
         centre_y = float(np.mean([np.nonzero(f[..., 3] > 128)[0].mean() for f in loop]))
-    speed = ground_speed(loop) if "--range" not in sys.argv else 0.0
+    speed = root_speed if root_speed else ground_speed(loop) if "--range" not in sys.argv else 0.0
     mask = np.max(np.stack([f[..., 3] for f in loop]), axis=0) > 24
     ys, xs = np.nonzero(mask)
     x0, x1, y0, y1 = xs.min(), xs.max() + 1, ys.min(), ys.max() + 1
