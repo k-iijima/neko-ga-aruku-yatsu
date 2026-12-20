@@ -36,3 +36,11 @@ __pycache__/
 *.p12
 *.pem
 *adminsdk*.json
+
+# 開発用の Python 環境と、公開データ、学習の出力
+/.venv/
+/data/
+
+# 公開データから学習した確認用の 3DGS（配布しない）
+/Assets/DevData/
+/Assets/DevData.meta

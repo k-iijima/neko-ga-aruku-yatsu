@@ -1,0 +1,5 @@
+{
+  "name": "Window.App",
+  "rootNamespace": "Window.App",
+  "references": ["Window.Core", "Window.View"]
+}

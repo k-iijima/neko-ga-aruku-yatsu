@@ -2,6 +2,8 @@
 
     python tools/unity.py setup   # プロジェクトの設定をやり直す
     python tools/unity.py test    # EditMode のテスト
+    python tools/unity.py shot <名前> [-views 0,8,16] [-game x,高さ,奥行き] [-stage]   # 3DGS を shots/ に撮る
+    python tools/unity.py stage <名前> -line 高さ,奥行き -eye 高さ,奥行き             # 再生できる場面を組み立てる
 """
 import subprocess
 import sys
@@ -48,10 +50,24 @@ def test() -> int:
     return 0 if root.get("failed") == "0" and code == 0 else 1
 
 
-COMMANDS = {"setup": setup, "test": test}
+def shot(name: str, *rest: str) -> int:
+    code = run("shot", "-quit", "-executeMethod", "Window.EditorTools.Shot.Run", "-splat", name, *rest)
+    for line in (LOGS / "shot.log").read_text(encoding="utf-8", errors="replace").splitlines():
+        if line.startswith("[Shot]"):
+            print(line)
+    return code
+
+
+def stage(name: str, *rest: str) -> int:
+    code = run("stage", "-quit", "-executeMethod", "Window.EditorTools.StageBuilder.Run", "-splat", name, *rest)
+    print("stage:", f"Assets/DevData/{name}.unity" if code == 0 else f"失敗 ({code})。Logs/stage.log を見る")
+    return code
+
+
+COMMANDS = {"setup": setup, "test": test, "shot": shot, "stage": stage}
 
 if __name__ == "__main__":
-    if len(sys.argv) != 2 or sys.argv[1] not in COMMANDS:
+    if len(sys.argv) < 2 or sys.argv[1] not in COMMANDS:
         print(__doc__)
         sys.exit(2)
-    sys.exit(COMMANDS[sys.argv[1]]())
+    sys.exit(COMMANDS[sys.argv[1]](*sys.argv[2:]))

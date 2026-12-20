@@ -1,0 +1,117 @@
+// 3DGS を、並べ替えずに描く。ガウシアンは奥から手前の順に入っている前提（tools/splat_export.py）。
+// 色は学習と同じく sRGB の値のまま混ぜるので、sRGB 変換をしない描画先に描く。
+Shader "Window/Splat"
+{
+    SubShader
+    {
+        Pass
+        {
+            ZTest Always
+            ZWrite Off
+            Cull Off
+            Blend One OneMinusSrcAlpha
+
+            HLSLPROGRAM
+            #pragma vertex vert
+            #pragma fragment frag
+            #pragma target 4.5
+
+            struct SplatData
+            {
+                float3 pos;
+                float3 covA;   // xx, xy, xz
+                float3 covB;   // yy, yz, zz
+                uint color;    // r | g << 8 | b << 16 | a << 24
+            };
+
+            StructuredBuffer<SplatData> _Splats;
+            float3 _CamPos;
+            float4x4 _WorldToView;   // 回転だけ。行 = 右、上、前
+            float4 _Intr;            // fx, fy, cx, cy（cy は下から。単位は画素）
+            float4 _Target;          // 幅, 高さ, 上下の反転(+1/-1), 0
+            uint _First;             // このうち何個目から描くか
+            float _Blur;             // 露光のあいだに進む距離 × fx。奥行きで割ると、横に流れる画素数になる
+
+            static const float Extent = 3.0;     // 何σまで描くか
+            static const float LowPass = 0.3;    // 学習時と同じ、画素でのぼかし
+            static const float2 Corners[6] =
+            {
+                float2(-1, -1), float2(1, -1), float2(1, 1),
+                float2(-1, -1), float2(1, 1), float2(-1, 1)
+            };
+
+            struct v2f
+            {
+                float4 pos : SV_POSITION;
+                float2 local : TEXCOORD0;
+                float4 color : COLOR0;
+            };
+
+            v2f vert(uint id : SV_VertexID)
+            {
+                v2f o;
+                o.pos = float4(0, 0, 2, 1);   // 見えない所。捨てるときはこのまま返す
+                o.local = 0;
+                o.color = 0;
+
+                SplatData s = _Splats[_First + id / 6];
+                float2 corner = Corners[id % 6];
+                float3x3 w = (float3x3)_WorldToView;
+                float3 t = mul(w, s.pos - _CamPos);
+                if (t.z < 0.2) return o;
+
+                float fx = _Intr.x, fy = _Intr.y;
+                float2 centre = float2(fx * t.x / t.z + _Intr.z, fy * t.y / t.z + _Intr.w);
+                // 画面の外に大きく出た物は、ヤコビアンが暴れないように端で止める（INRIA の実装と同じ）
+                float2 lim = 1.3 * float2(max(_Intr.z, _Target.x - _Intr.z) / fx, max(_Intr.w, _Target.y - _Intr.w) / fy);
+                float2 txy = clamp(t.xy / t.z, -lim, lim) * t.z;
+
+                float3x3 sigma = float3x3(
+                    s.covA.x, s.covA.y, s.covA.z,
+                    s.covA.y, s.covB.x, s.covB.y,
+                    s.covA.z, s.covB.y, s.covB.z);
+                float3x3 j = float3x3(
+                    fx / t.z, 0, -fx * txy.x / (t.z * t.z),
+                    0, fy / t.z, -fy * txy.y / (t.z * t.z),
+                    0, 0, 0);
+                float3x3 m = mul(j, w);
+                float3x3 cov = mul(m, mul(sigma, transpose(m)));
+
+                float a = cov[0][0], b = cov[0][1], d = cov[1][1];
+                float det0 = a * d - b * b;
+                // 横に流れる長さ L の箱ぼかしを、同じ分散（L²/12）のガウスで近似して足す
+                float streak = _Blur / t.z;
+                a += LowPass + streak * streak / 12.0;
+                d += LowPass;
+                float det1 = a * d - b * b;
+                if (det1 <= 0) return o;
+                float mid = 0.5 * (a + d);
+                float disc = sqrt(max(mid * mid - det1, 1e-6));
+                float l1 = mid + disc;
+                float l2 = max(mid - disc, 0.05);
+                float2 v1 = abs(b) < 1e-6 ? (a >= d ? float2(1, 0) : float2(0, 1)) : normalize(float2(b, l1 - a));
+                float2 v2 = float2(-v1.y, v1.x);
+
+                float2 r = Extent * sqrt(float2(l1, l2));
+                r = min(r, 4096);
+                float2 px = centre + corner.x * r.x * v1 + corner.y * r.y * v2;
+                float2 ndc = px / _Target.xy * 2 - 1;
+                ndc.y *= _Target.z;
+
+                float alpha = ((s.color >> 24) & 255) / 255.0 * sqrt(max(det0 / det1, 0));
+                o.pos = float4(ndc, 0.5, 1);
+                o.local = corner * Extent;
+                o.color = float4((s.color & 255) / 255.0, ((s.color >> 8) & 255) / 255.0, ((s.color >> 16) & 255) / 255.0, alpha);
+                return o;
+            }
+
+            float4 frag(v2f i) : SV_Target
+            {
+                float alpha = min(0.999, i.color.a * exp(-0.5 * dot(i.local, i.local)));
+                if (alpha < 1.0 / 255.0) discard;
+                return float4(i.color.rgb * alpha, alpha);
+            }
+            ENDHLSL
+        }
+    }
+}

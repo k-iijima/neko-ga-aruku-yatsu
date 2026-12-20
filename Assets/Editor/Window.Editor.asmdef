@@ -3,8 +3,12 @@
   "rootNamespace": "Window.EditorTools",
   "references": [
     "Window.Core",
+    "Window.View",
+    "Window.App",
     "Unity.RenderPipelines.Core.Runtime",
     "Unity.RenderPipelines.Universal.Runtime"
   ],
-  "includePlatforms": ["Editor"]
+  "includePlatforms": [
+    "Editor"
+  ]
 }
