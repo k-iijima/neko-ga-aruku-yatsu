@@ -19,6 +19,8 @@ namespace Window.EditorTools
     ///   -ninja "x,y,z,身長"     忍者を立てる。x は画面の真ん中からのずれ、y と z は Unity の座標（m）
     ///   -art ファイルかフォルダ  キャラクターの絵（PNG）。フォルダなら中の連番を走るアニメーションとして回す（-film のとき）
     ///   -artfps 12              走るアニメーションの1秒あたりのコマ数
+    ///   -acts "フォルダ@秒;..."   -film の途中で動きを切り替える（跳ぶ、着地など）。その動きを頭から1回流し、終わったら -art の走りに戻る。
+    ///                           大きさは -art の絵と同じ縮尺（元の動画の1画素あたりの長さ）にそろえる
     ///   -film "秒,fps"          -game の位置から -kmh の速さで進みながら連続で撮る（shots/名前_film/）
     ///   -break "x,y,z,幅,高さ,奥行き,秒"   -film の途中の時刻に、箱の中を壊す（Unity の座標、m）。; で区切って複数
     ///   -dig "y,幅,高さ,開始秒"            -film の間、忍者の x に付いて動く四角で掘り続ける。y は四角の中心
@@ -122,13 +124,38 @@ namespace Window.EditorTools
                 {
                     tex = PlaceholderNinja.Create();
                 }
+                // 途中で切り替える動き。開始の秒と、そのコマ
+                var acts = new List<(float start, List<Texture2D> frames)>();
+                foreach (string a in (Arg("-acts") ?? "").Split(';', StringSplitOptions.RemoveEmptyEntries))
+                {
+                    string[] part = a.Split('@');
+                    string[] actFiles = Directory.GetFiles(part[0], "*.png");
+                    Array.Sort(actFiles, StringComparer.Ordinal);
+                    var list = new List<Texture2D>();
+                    foreach (string f in actFiles)
+                    {
+                        var t = new Texture2D(2, 2, TextureFormat.RGBA32, false, true) { filterMode = FilterMode.Bilinear, wrapMode = TextureWrapMode.Clamp };
+                        t.LoadImage(File.ReadAllBytes(f));
+                        list.Add(t);
+                    }
+                    acts.Add((Num(part[1]), list));
+                }
+                int baseHeight = tex.height;
+                float artFps = Num(Arg("-artfps") ?? "12");
                 string[] erode = Arg("-erode")?.Split(',');
                 List<SplatSprite> Sprites(float camX)
                 {
                     if (ninja == null) return null;
                     string[] q = ninja.Split(',');
                     float tall = Num(q[3]);
-                    if (run.Count > 1) tex = run[Mathf.FloorToInt(view.Now * Num(Arg("-artfps") ?? "12")) % run.Count];
+                    if (run.Count > 1) tex = run[Mathf.FloorToInt(view.Now * artFps) % run.Count];
+                    foreach (var act in acts)
+                    {
+                        int frame = Mathf.FloorToInt((view.Now - act.start) * artFps);
+                        if (frame < 0 || frame >= act.frames.Count) continue;
+                        tex = act.frames[frame];
+                        tall = Num(q[3]) * tex.height / baseHeight;
+                    }
                     if (erode != null)
                     {
                         view.ErodeCenter = new Vector3(camX + Num(q[0]), Num(q[1]) + tall * 0.5f, Num(q[2]));
