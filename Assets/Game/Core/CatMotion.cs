@@ -15,7 +15,7 @@ namespace Window.Core
         public const float FallAfter = 0.12f;        // 跳ばずに足場を失ってから、落下の動きに変えるまで（秒）
         public const float IdleAfter = 0.15f;        // 止まってから、止まっている間の動き（しっぽ、耳、呼吸）に変えるまで（秒）
         public const float HissSeconds = 1.8f;       // 威嚇（背を丸めてシャーと言う）にかかる秒数
-        public const float MeowSeconds = 1.7f;       // 鳴く（顔を上げて口を開ける）にかかる秒数
+        public const float MeowSeconds = 2.0f;       // 鳴く（顔を上げて口を開ける）にかかる秒数。声の長さ（約0.65秒）に口が開いている間を合わせた
         public const float TurnSeconds = 0.7f;       // 振り向くのにかかる秒数。実物のネコが、その場で向きを変える速さ
 
         /// <summary>

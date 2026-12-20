@@ -46,7 +46,7 @@ namespace Window.App
         public AudioClip hissSound;
         [Range(0f, 1f)] public float hissVolume = 0.8f;
         public float hissDelay = 0.1f;      // 威嚇を始めてから、口が開くまで（秒）。音はそこで鳴らす
-        public float meowDelay = 0.65f;     // 鳴き始めてから、口が開くまで（秒）
+        public float meowDelay = 0.4f;      // 鳴き始めてから声を出すまで（秒）。口が開くのは 0.76秒で、声は頭の 0.35秒が小さい
         public float edgeMargin = 1.5f;
 
         SplatCloud _cloud;
