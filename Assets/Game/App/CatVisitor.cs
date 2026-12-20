@@ -10,6 +10,23 @@ namespace Window.App
     /// 動きは「屋根の上から、こちらへ跳んで、横向きに着地する」1本の動画から取った連番。体の通り道は、
     /// 屋根の点と塀の上の点を結ぶ山なりの線で、踏み切りと着地のコマに合わせて進める。
     /// </summary>
+    /// <summary>屋根の手前の縁。tools/splat_roofs.py が書く roofs.json。</summary>
+    [System.Serializable]
+    public sealed class RoofData
+    {
+        [System.Serializable]
+        public struct Edge { public float x, y, z; }
+        public Edge[] edges;
+
+        /// <summary>横位置がいちばん近い縁。</summary>
+        public Vector3 Nearest(float x)
+        {
+            var best = edges[0];
+            foreach (var e in edges) if (Mathf.Abs(e.x - x) < Mathf.Abs(best.x - x)) best = e;
+            return new Vector3(best.x, best.y, best.z);
+        }
+    }
+
     public sealed class CatVisitor
     {
         const float FootSink = 0.012f;
