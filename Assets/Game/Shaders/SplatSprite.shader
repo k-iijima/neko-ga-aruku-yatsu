@@ -16,7 +16,7 @@ Shader "Window/SplatSprite"
             #pragma fragment frag
 
             Texture2D _SpriteTex;
-            SamplerState sampler_point_clamp;
+            SamplerState sampler_SpriteTex;   // ぼかすかどうかは絵の側で決める（ドット絵はぼかさない、実写はぼかす）
             float3 _CamPos;
             float4x4 _WorldToView;
             float4 _Intr;
@@ -53,7 +53,7 @@ Shader "Window/SplatSprite"
 
             float4 frag(v2f i) : SV_Target
             {
-                float4 c = _SpriteTex.Sample(sampler_point_clamp, i.uv) * _Tint;
+                float4 c = _SpriteTex.Sample(sampler_SpriteTex, i.uv) * _Tint;
                 return float4(c.rgb * c.a, c.a);
             }
             ENDHLSL

@@ -23,7 +23,7 @@ namespace Window.EditorTools
     ///   -dig "y,幅,高さ,開始秒"            -film の間、忍者の x に付いて動く四角で掘り続ける。y は四角の中心
     ///   -pit "x,幅,深さ,秒"                -film の途中の時刻に、地面に穴を掘る
     ///   -digz "手前,奥"                    掘った跡で切り取る奥行きの帯
-    ///   -erode "半径,奥行きの倍率"          忍者のまわりの景色をドット絵に変える（妄想の侵食）
+    ///   -erode "半径,奥行きの倍率[,升目]"   キャラクターのまわりの景色をドット絵に変える（妄想の侵食）。升目（m）を省くとキャラクターのドット1つと同じ
     ///   -move "x,y,z,幅,高さ,奥行き,跳ねる高さ,傾き"   箱の中の粒を1つの物にして、カメラと並んで跳ねながら進ませる
     ///   -void "奥行き,地面の高さ"          粒のない所に、ドット絵の裏側を見せる
     ///   -stage                 組み立てた場面（Assets/DevData/名前.unity）を、Unity のカメラを通して撮る
@@ -114,6 +114,7 @@ namespace Window.EditorTools
                     }
                     // 連番の先頭は元の絵（止め絵）なので、走りの回しからは外す
                     if (run.Count > 2) run.RemoveAt(0);
+                    Trim(run);
                     tex = run[0];
                 }
                 else
@@ -132,7 +133,7 @@ namespace Window.EditorTools
                         view.ErodeCenter = new Vector3(camX + Num(q[0]), Num(q[1]) + tall * 0.5f, Num(q[2]));
                         view.ErodeRadius = Num(erode[0]);
                         view.ErodeDepthScale = Num(erode[1]);
-                        view.ErodeCell = tall / tex.height;
+                        view.ErodeCell = erode.Length > 2 ? Num(erode[2]) : tall / tex.height;
                     }
                     return new List<SplatSprite>
                     {
@@ -255,6 +256,43 @@ namespace Window.EditorTools
             string path = $"shots/{name}_stage.png";
             File.WriteAllBytes(path, tex.EncodeToPNG());
             Debug.Log("[Shot] " + path);
+        }
+
+        /// <summary>
+        /// 絵のまわりの透明な余白を切り落とす。段階ごとに余白の広さが違うと、同じ身長を指定しても大きさがそろわないため。
+        /// 連番は、どのコマでも同じ枠で切る（コマごとに切ると走りが揺れる）。
+        /// </summary>
+        static void Trim(List<Texture2D> frames)
+        {
+            int w = frames[0].width, h = frames[0].height;
+            int x0 = w, y0 = h, x1 = -1, y1 = -1;
+            foreach (var t in frames)
+            {
+                var px = t.GetPixels32();
+                for (int y = 0; y < h; y++)
+                {
+                    for (int x = 0; x < w; x++)
+                    {
+                        if (px[y * w + x].a < 16) continue;
+                        if (x < x0) x0 = x;
+                        if (x > x1) x1 = x;
+                        if (y < y0) y0 = y;
+                        if (y > y1) y1 = y;
+                    }
+                }
+            }
+            if (x1 < x0) return;
+            int cw = x1 - x0 + 1, ch = y1 - y0 + 1;
+            for (int i = 0; i < frames.Count; i++)
+            {
+                var cut = new Texture2D(cw, ch, TextureFormat.RGBA32, false, true)
+                {
+                    filterMode = cw > 256 ? FilterMode.Bilinear : FilterMode.Point, wrapMode = TextureWrapMode.Clamp,
+                };
+                cut.SetPixels(frames[i].GetPixels(x0, y0, cw, ch));
+                cut.Apply(false);
+                frames[i] = cut;
+            }
         }
 
         static float Num(string s) => float.Parse(s, CultureInfo.InvariantCulture);
