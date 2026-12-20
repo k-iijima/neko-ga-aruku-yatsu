@@ -46,6 +46,8 @@ namespace Window.EditorTools
                 cat.splatShader = Shader.Find("Window/Splat");
                 cat.spriteShader = Shader.Find("Window/SplatSprite");
                 cat.presentShader = Shader.Find("Window/Present");
+                cat.blitShader = Shader.Find("Window/SplatBlit");
+                cat.sceneScale = Num(Arg("-scale") ?? "0.5");
                 cat.startX = Num(Arg("-startX") ?? "0");
                 cat.kmh = Num(Arg("-kmh") ?? "2.2");
                 cat.fovDeg = Num(Arg("-fov") ?? "40");

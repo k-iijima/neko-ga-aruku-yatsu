@@ -211,6 +211,118 @@ namespace Window.View
             Graphics.ExecuteCommandBuffer(cmd);
         }
 
+        static RenderTexture _far, _near;
+        static readonly int LayerTex = Shader.PropertyToID("_LayerTex");
+        static readonly int FlipY = Shader.PropertyToID("_FlipY");
+
+        /// <summary>
+        /// 景色を低い解像度で描き、板の絵（ネコなど）は描画先の解像度で描く。近くから大きく写す構図では、粒の重なりを
+        /// 塗る量が重さを決める（実機で、幅1920だと 31〜38ms、960だと 13ms）。景色の元の動画は 720p なので、
+        /// 低い解像度で描いても細部はほとんど失わない。
+        /// 板より奥の層 → 板 → 板より手前の層 の順に重ねるので、手前の物に板が隠れる関係は保たれる。
+        /// 板が複数あるときは、いちばん手前の板の奥行きで1回だけ切る（板どうしの間に景色は挟めない）。
+        /// </summary>
+        /// <param name="sceneScale">景色を描く解像度の、描画先に対する割合（0.5 なら半分）。</param>
+        public static void RenderSplit(SplatCloud cloud, Material splatMaterial, Material spriteMaterial, Material blitMaterial,
+            RenderTexture target, in SplatView view, IReadOnlyList<SplatSprite> sprites, float sceneScale)
+        {
+            int w = Mathf.Max(16, Mathf.RoundToInt(target.width * sceneScale)), h = Mathf.Max(16, Mathf.RoundToInt(target.height * sceneScale));
+            if (_far == null || _far.width != w || _far.height != h)
+            {
+                if (_far != null) _far.Release();
+                if (_near != null) _near.Release();
+                _far = CreateTarget(w, h);
+                _near = CreateTarget(w, h);
+            }
+            float sx = (float)w / target.width, sy = (float)h / target.height;
+            var low = view;
+            low.Fx *= sx;
+            low.Fy *= sy;
+            low.Cx *= sx;
+            low.CyUp *= sy;
+
+            float split = float.MaxValue;
+            int spriteCount = sprites?.Count ?? 0;
+            for (int i = 0; i < spriteCount; i++) split = Mathf.Min(split, sprites[i].Position.z);
+
+            using var cmd = new CommandBuffer { name = "SplatsSplit" };
+            float flip = SystemInfo.graphicsUVStartsAtTop ? -1f : 1f;
+            int drawn = DrawSlabs(cmd, cloud, splatMaterial, _far, low, split, float.MaxValue);
+            cmd.SetRenderTarget(target);
+            cmd.ClearRenderTarget(false, true, Color.clear);
+            Blit(cmd, blitMaterial, _far, flip);
+            var targetSize = new Vector4(target.width, target.height, flip, 0f);
+            var intr = new Vector4(view.Fx, view.Fy, view.Cx, view.CyUp);
+            for (int i = 0; i < spriteCount; i++) DrawSprite(cmd, spriteMaterial, sprites[i], view, intr, targetSize);
+            if (spriteCount > 0)
+            {
+                drawn += DrawSlabs(cmd, cloud, splatMaterial, _near, low, float.MinValue, split);
+                cmd.SetRenderTarget(target);
+                Blit(cmd, blitMaterial, _near, flip);
+            }
+            Graphics.ExecuteCommandBuffer(cmd);
+            LastDrawn = drawn;
+        }
+
+        static void Blit(CommandBuffer cmd, Material material, RenderTexture layer, float flip)
+        {
+            var block = new MaterialPropertyBlock();
+            block.SetTexture(LayerTex, layer);
+            // 層も描画先も、絵の上が「下向き」になる向きで描いてある（上下が逆の環境）。読むときは絵の上を上として読むので、
+            // 書く位置のほうを同じだけ逆にする
+            block.SetFloat(FlipY, flip);
+            cmd.DrawProcedural(Matrix4x4.identity, material, 0, MeshTopology.Triangles, 3, 1, block);
+        }
+
+        /// <summary>層の真ん中の奥行きが nearest 以上 farthest 未満の層だけを、描画先に描く。描いた粒の数を返す。</summary>
+        static int DrawSlabs(CommandBuffer cmd, SplatCloud cloud, Material material, RenderTexture target, in SplatView view,
+            float nearest, float farthest)
+        {
+            cmd.SetRenderTarget(target);
+            cmd.ClearRenderTarget(false, true, Color.clear);
+            var block = new MaterialPropertyBlock();
+            block.SetBuffer(Splats, cloud.Buffer);
+            block.SetVector(CamPos, view.Position);
+            block.SetMatrix(WorldToView, view.WorldToView);
+            block.SetVector(Intr, new Vector4(view.Fx, view.Fy, view.Cx, view.CyUp));
+            block.SetVector(Target, new Vector4(target.width, target.height, SystemInfo.graphicsUVStartsAtTop ? -1f : 1f, 0f));
+            block.SetFloat(Blur, view.ShutterTravel * view.Fx);
+            block.SetTexture(DigTex, Texture2D.blackTexture);
+            block.SetVector(DigZ, Vector4.zero);
+            block.SetVector(Erode, Vector4.zero);
+            block.SetVector(ErodeParams, new Vector4(1f, 0.001f, 0f, 0f));
+            block.SetMatrix(GroupRot, Matrix4x4.identity);
+            block.SetVector(GroupPivot, Vector4.zero);
+            block.SetVector(GroupMove, Vector4.zero);
+            block.SetBuffer(State, cloud.State);
+            block.SetFloat(Now, view.Now);
+            block.SetVector(BreakPush, view.BreakPush);
+            block.SetFloat(BreakSpread, 2.2f);
+            block.SetFloat(BreakLife, BreakLifeSeconds);
+            block.SetFloat(BreakPixel, Mathf.Max(2f, Mathf.Round(target.width / 320f)));
+            float leftPerDepth = view.Cx / view.Fx, rightPerDepth = (target.width - view.Cx) / view.Fx;
+            int drawn = 0;
+            foreach (var slab in cloud.Slabs)
+            {
+                float mid = 0.5f * (Mathf.Max(slab.ZNear, view.Position.z) + slab.ZFar);
+                if (mid < nearest || mid >= farthest) continue;
+                float depth = slab.ZFar - view.Position.z;
+                int first = slab.Start, count = slab.Count;
+                if (view.CullSides && slab.ZFar < 1e8f)
+                {
+                    if (depth < 0.2f) continue;
+                    float margin = SideMargin + SideMarginPerDepth * depth;
+                    cloud.Range(slab, view.Position.x - leftPerDepth * depth - margin,
+                        view.Position.x + rightPerDepth * depth + margin, out first, out count);
+                }
+                if (count <= 0) continue;
+                block.SetInteger(First, first);
+                cmd.DrawProcedural(Matrix4x4.identity, material, 0, MeshTopology.Triangles, count * 6, 1, block);
+                drawn += count;
+            }
+            return drawn;
+        }
+
         static void DrawSprite(CommandBuffer cmd, Material material, in SplatSprite s, in SplatView view, Vector4 intr, Vector4 targetSize)
         {
             SpriteBlock.SetTexture(SpriteTex, s.Texture);

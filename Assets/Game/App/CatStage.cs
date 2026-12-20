@@ -22,7 +22,10 @@ namespace Window.App
         public Shader splatShader;
         public Shader spriteShader;
         public Shader presentShader;
+        public Shader blitShader;
         public int maxWidth = 1920;
+        [Tooltip("景色を描く解像度の、画面に対する割合。ネコは画面の解像度で描く")]
+        [Range(0.25f, 1f)] public float sceneScale = 0.5f;
 
         [Header("ネコ（Resources の中のフォルダ）")]
         public string clipsRoot = "Cat";
@@ -43,7 +46,7 @@ namespace Window.App
         LaneData _lane;
         CatClips _clips;
         CatDirector _director;
-        Material _splat, _sprite, _present;
+        Material _splat, _sprite, _present, _blit;
         RenderTexture _target;
         GameObject _quad;
         Mesh _quadMesh;
@@ -64,6 +67,7 @@ namespace Window.App
             _splat = new Material(splatShader) { hideFlags = HideFlags.HideAndDontSave };
             _sprite = new Material(spriteShader) { hideFlags = HideFlags.HideAndDontSave };
             _present = new Material(presentShader) { hideFlags = HideFlags.HideAndDontSave };
+            _blit = blitShader != null ? new Material(blitShader) { hideFlags = HideFlags.HideAndDontSave } : null;
 
             // 画面いっぱいの板。位置は Present.shader が決めるので、ここでは視界から省かれない大きさにするだけ
             _quadMesh = new Mesh { hideFlags = HideFlags.HideAndDontSave };
@@ -91,7 +95,7 @@ namespace Window.App
             _director = null;
             if (_target != null) _target.Release();
             _target = null;
-            foreach (Object o in new Object[] { _quad, _quadMesh, _splat, _sprite, _present })
+            foreach (Object o in new Object[] { _quad, _quadMesh, _splat, _sprite, _present, _blit })
                 if (o != null) DestroyImmediate(o);
         }
 
@@ -135,7 +139,8 @@ namespace Window.App
             view.Now = _director.Time;
             _sprites.Clear();
             _director.Sprites(_sprites, view.Position.y);
-            SplatDraw.Render(_cloud, _splat, _sprite, _target, view, _sprites);
+            if (_blit != null && sceneScale < 0.999f) SplatDraw.RenderSplit(_cloud, _splat, _sprite, _blit, _target, view, _sprites, sceneScale);
+            else SplatDraw.Render(_cloud, _splat, _sprite, _target, view, _sprites);
             Drawn = SplatDraw.LastDrawn;
         }
     }
