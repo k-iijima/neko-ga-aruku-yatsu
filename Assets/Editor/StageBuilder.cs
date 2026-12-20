@@ -14,6 +14,7 @@ namespace Window.EditorTools
     ///   -line "高さ,奥行き"   忍者が走る線（Unity の座標、m）
     ///   -eye "高さ,奥行き"    見る位置の、撮影の線からのずれ（m）
     ///   -startX x            最初の位置
+    ///   -art ファイル         忍者の絵（Assets/Generated/icon/ の PNG）。なければ仮の絵
     /// 出力は Assets/DevData/名前.unity。
     /// </summary>
     public static class StageBuilder
@@ -42,6 +43,7 @@ namespace Window.EditorTools
             stage.eyeHeightOffset = Num(eye[0]);
             stage.eyeDepthOffset = Num(eye[1]);
             stage.startX = Num(Arg("-startX") ?? "0");
+            if (Arg("-art") != null) stage.ninjaArt = AssetDatabase.LoadAssetAtPath<Texture2D>(Arg("-art"));
             stage.enabled = true;
             go.AddComponent<FrameProbe>();
 

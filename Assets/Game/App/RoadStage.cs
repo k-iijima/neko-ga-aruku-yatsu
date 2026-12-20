@@ -32,12 +32,15 @@ namespace Window.App
         public float lineHeight;
         public float lineDepth;
         public float ninjaHeight = 1.7f;
+        [Tooltip("忍者の絵。なければ仮の絵")]
+        public Texture2D ninjaArt;
         [Range(0f, 1f)] public float ninjaScreenX = 1f / 3f;
 
         SplatCloud _cloud;
         Material _splat, _sprite, _present;
         RenderTexture _target;
         Texture2D _ninja;
+        bool _ownsNinja;
         GameObject _quad;
         Mesh _quadMesh;
         Camera _camera;
@@ -55,8 +58,9 @@ namespace Window.App
             _splat = new Material(splatShader) { hideFlags = HideFlags.HideAndDontSave };
             _sprite = new Material(spriteShader) { hideFlags = HideFlags.HideAndDontSave };
             _present = new Material(presentShader) { hideFlags = HideFlags.HideAndDontSave };
-            _ninja = PlaceholderNinja.Create();
-            _ninja.hideFlags = HideFlags.HideAndDontSave;
+            _ownsNinja = ninjaArt == null;
+            _ninja = _ownsNinja ? PlaceholderNinja.Create() : ninjaArt;
+            if (_ownsNinja) _ninja.hideFlags = HideFlags.HideAndDontSave;
 
             // 画面いっぱいの板。位置は Present.shader が決めるので、ここでは視界から省かれない大きさにするだけ
             _quadMesh = new Mesh { hideFlags = HideFlags.HideAndDontSave };
@@ -82,7 +86,7 @@ namespace Window.App
             _cloud = null;
             if (_target != null) _target.Release();
             _target = null;
-            foreach (Object o in new Object[] { _quad, _quadMesh, _splat, _sprite, _present, _ninja })
+            foreach (Object o in new Object[] { _quad, _quadMesh, _splat, _sprite, _present, _ownsNinja ? _ninja : null })
                 if (o != null) DestroyImmediate(o);
         }
 

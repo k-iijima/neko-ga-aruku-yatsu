@@ -1,0 +1,34 @@
+{
+  "ninja_1": {
+    "kind": "icon",
+    "size": [
+      16,
+      16
+    ],
+    "prompt": "Tiny full body ninja running to the right, dark navy shinobi outfit and hood, red headband with tail flowing behind, mid-stride running pose, very simple chunky shapes, no floor"
+  },
+  "ninja_2": {
+    "kind": "icon",
+    "size": [
+      32,
+      48
+    ],
+    "prompt": "Full body ninja running to the right, dark navy shinobi outfit and hood, red headband with long tail flowing behind, short sword on back, mid-stride running pose, simple readable silhouette, no floor"
+  },
+  "ninja_3": {
+    "kind": "icon",
+    "size": [
+      64,
+      96
+    ],
+    "prompt": "Full body ninja running to the right, dark navy shinobi outfit and hood, red headband with long tail flowing behind, short sword on back, mid-stride running pose, natural adult proportions, cloth folds, no floor"
+  },
+  "ninja_4": {
+    "kind": "icon",
+    "size": [
+      128,
+      192
+    ],
+    "prompt": "Full body ninja running to the right, dark navy shinobi outfit and hood, red headband with long tail flowing behind, short sword on back, mid-stride running pose, realistic adult proportions, detailed cloth folds and wrappings, sunlight from upper left, no floor"
+  }
+}

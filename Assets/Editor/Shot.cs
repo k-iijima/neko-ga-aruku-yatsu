@@ -16,7 +16,8 @@ namespace Window.EditorTools
     ///   -views "0,8,16"        学習に使わなかった写真と同じ視点で撮る（写真と並べるため）
     ///   -game "x,高さ,奥行き"   ゲームの視点（真横、水平）で撮る。高さと奥行きは撮影の線からのずれ
     ///   -kmh 80 -shutter 250   ゲームの視点での速さと露光時間（1/250秒）。ぶれの長さが決まる
-    ///   -ninja "x,y,z,身長"     仮の忍者を立てる。x は画面の真ん中からのずれ、y と z は Unity の座標（m）
+    ///   -ninja "x,y,z,身長"     忍者を立てる。x は画面の真ん中からのずれ、y と z は Unity の座標（m）
+    ///   -art ファイル           忍者の絵（PNG）。なければ仮の絵
     ///   -film "秒,fps"          -game の位置から -kmh の速さで進みながら連続で撮る（shots/名前_film/）
     ///   -break "x,y,z,幅,高さ,奥行き,秒"   -film の途中の時刻に、箱の中を壊す（Unity の座標、m）。; で区切って複数
     ///   -dig "y,幅,高さ,開始秒"            -film の間、忍者の x に付いて動く四角で掘り続ける。y は四角の中心
@@ -98,7 +99,17 @@ namespace Window.EditorTools
                     view.GroundHeight = Num(vd[1]);
                 }
                 string ninja = Arg("-ninja");
-                var tex = PlaceholderNinja.Create();
+                Texture2D tex;
+                string art = Arg("-art");
+                if (art != null)
+                {
+                    tex = new Texture2D(2, 2, TextureFormat.RGBA32, false, true) { filterMode = FilterMode.Point, wrapMode = TextureWrapMode.Clamp };
+                    tex.LoadImage(File.ReadAllBytes(art));
+                }
+                else
+                {
+                    tex = PlaceholderNinja.Create();
+                }
                 string[] erode = Arg("-erode")?.Split(',');
                 List<SplatSprite> Sprites(float camX)
                 {
