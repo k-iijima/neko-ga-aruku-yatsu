@@ -2,7 +2,7 @@ using System;
 
 namespace Window.Core
 {
-    public enum CatClip { Walk, Run, Air, Fall, Land, Squeeze }
+    public enum CatClip { Walk, Run, Air, Fall, Land, Squeeze, JumpUp, JumpDown }
 
     /// <summary>体の状態から、どの動きの何秒目を見せるかを決める。</summary>
     public sealed class CatMotion
@@ -42,7 +42,11 @@ namespace Window.Core
                 if (body.LastDrop > HardLanding) _land = LandSeconds;
             }
             CatClip next;
-            if (_land > 0f && body.Grounded)
+            if (body.Maneuver != CatManeuver.None)
+            {
+                next = body.Maneuver == CatManeuver.JumpUp ? CatClip.JumpUp : CatClip.JumpDown;
+            }
+            else if (_land > 0f && body.Grounded)
             {
                 next = CatClip.Land;
                 _land -= dt;
@@ -71,6 +75,10 @@ namespace Window.Core
                 case CatClip.Land:
                     Time = 1f - Math.Max(0f, _land) / LandSeconds;
                     break;
+                case CatClip.JumpUp:
+                case CatClip.JumpDown:
+                    Time = Math.Min(1f, body.ManeuverProgress);
+                    break;
                 case CatClip.Walk:
                     Time += moved / WalkNaturalSpeed;
                     break;
@@ -84,22 +92,56 @@ namespace Window.Core
         }
     }
 
-    /// <summary>入力の代わりに跳ぶ時を決める、確認用の操縦。前が壁なら、越えられる強さで跳ぶ。</summary>
+    /// <summary>
+    /// 入力の代わりに動きを決める、確認用の操縦。実物のネコのように、高い面の前では止まって跳び乗り、
+    /// 足場の端では止まって降り、狭い切れ目は跳び越す。
+    /// </summary>
     public static class CatPilot
     {
-        public const float MaxJumpSpeed = 6.2f;      // 約 1.9m まで跳べる
+        public const float MaxClimb = 1.7f;          // 跳び乗れる高さ（m）
+        public const float MaxLeap = 1.1f;           // 跳び越せる切れ目の幅（m）
+        const float Scan = 0.02f;
 
-        /// <summary>跳ぶなら上向きの速さ、跳ばないなら 0。</summary>
-        public static float Decide(TerrainGrid terrain, CatBody body)
+        /// <summary>動きを始めたら true。体に直接指示する。</summary>
+        public static bool Act(TerrainGrid terrain, CatBody body, CatPath up, CatPath down)
         {
-            if (!body.Grounded) return 0f;
-            float ahead = body.X + CatBody.Width * 0.5f + 0.25f;
-            float wall = terrain.GroundBelow(ahead, body.Y + 2.2f) - body.Y;
-            if (wall <= CatBody.StepUp) return 0f;
-            // 体を低くすれば通れる隙間なら、跳ばずにくぐる
-            if (!terrain.SolidBox(ahead - 0.1f, body.Y + 0.01f, ahead + 0.1f, body.Y + CatBody.CrouchHeight)) return 0f;
-            float speed = (float)Math.Sqrt(2f * CatBody.Gravity * (wall + 0.2f));
-            return speed <= MaxJumpSpeed ? speed : 0f;
+            if (!body.Grounded || body.Maneuver != CatManeuver.None) return false;
+            float front = body.X + CatBody.Width * 0.5f;
+
+            // 前に、またげない高さの面があるか
+            for (float d = 0f; d <= 0.25f; d += Scan)
+            {
+                float rise = terrain.GroundBelow(front + d, body.Y + MaxClimb + 0.3f) - body.Y;
+                if (rise <= CatBody.StepUp) continue;
+                // 体を低くすれば通れる隙間なら、跳ばずにくぐる
+                if (!terrain.SolidBox(front + d - 0.05f, body.Y + 0.01f, front + d + 0.05f, body.Y + CatBody.CrouchHeight)) return false;
+                if (rise > MaxClimb) return false;
+                float toX = front + d + CatBody.Width * 0.5f + 0.08f;
+                return body.Begin(CatManeuver.JumpUp, up, toX, terrain.GroundBelow(toX, body.Y + MaxClimb + 0.3f));
+            }
+
+            // 前で足場が切れているか
+            float edge = float.NaN;
+            for (float d = -0.05f; d <= 0.10f; d += Scan)
+            {
+                if (body.Y - terrain.GroundBelow(front + d, body.Y + 0.05f) < CatBody.StepUp * 1.5f) continue;
+                edge = front + d;
+                break;
+            }
+            if (float.IsNaN(edge)) return false;
+
+            // 向こう側に同じくらいの高さの足場が近くにあれば、跳び越す
+            for (float d = 0.1f; d <= MaxLeap; d += Scan)
+            {
+                float far = terrain.GroundBelow(edge + d, body.Y + 0.3f);
+                if (Math.Abs(far - body.Y) > CatBody.StepUp) continue;
+                const float vy = 2.6f;
+                float air = 2f * vy / CatBody.Gravity;
+                return body.Leap((edge + d + CatBody.Width * 0.5f + 0.1f - body.X) / air, vy);
+            }
+            // なければ、下の面へ降りる
+            float downX = edge + CatBody.Width * 0.5f + 0.12f;
+            return body.Begin(CatManeuver.JumpDown, down, downX, terrain.GroundBelow(downX, body.Y));
         }
     }
 }

@@ -29,6 +29,31 @@ namespace Window.Tests
             for (float s = 0f; s < seconds; s += Dt) b.Step(t, Dt, speed, jump?.Invoke() ?? 0f);
         }
 
+        // 確認用の通り道。横はまっすぐ進み、縦は「上がってから少し下りる」山なり
+        static CatPath Path(float duration, float dy)
+        {
+            const int n = 21;
+            var p = new CatPath { Duration = duration, NaturalDx = 0.5f, NaturalDy = dy, U = new float[n], V = new float[n] };
+            for (int i = 0; i < n; i++)
+            {
+                float k = i / (float)(n - 1);
+                p.U[i] = k;
+                p.V[i] = k + 0.3f * (float)System.Math.Sin(k * System.Math.PI);
+            }
+            return p;
+        }
+
+        static void Pilot(TerrainGrid t, CatBody b, float seconds, float speed)
+        {
+            var up = Path(0.6f, 0.5f);
+            var down = Path(0.7f, -0.5f);
+            for (float s = 0f; s < seconds; s += Dt)
+            {
+                CatPilot.Act(t, b, up, down);
+                b.Step(t, Dt, speed, 0f);
+            }
+        }
+
         [Test]
         public void WalksAlongFlatGround()
         {
@@ -79,13 +104,13 @@ namespace Window.Tests
             Assert.AreEqual(0.4f, b.Y, 0.001f);
         }
 
-        // 高い面に跳び乗った直後、体が段の端をまたいでいる間に小さな段差をまたいでも、低い面へ落ちない
+        // 高い面に跳び乗ったあと、上端がでこぼこでも、低い面へ落ちない
         [Test]
         public void StaysOnTopAfterJumpingOntoAWallWithARoughTop()
         {
-            var t = Ground(x => x < 3f ? 0.3f : x < 3.2f ? 1.5f : 1.55f);
+            var t = Ground(x => x < 3f ? 0.3f : x < 3.6f ? 1.5f : 1.55f);
             var b = new CatBody(t, 1f, 1f);
-            Run(t, b, 6f, 0.6f, () => CatPilot.Decide(t, b));
+            Pilot(t, b, 8f, 0.6f);
             Assert.Greater(b.X, 4f);
             Assert.AreEqual(1.55f, b.Y, 0.001f);
         }
@@ -95,10 +120,81 @@ namespace Window.Tests
         {
             var t = Ground(x => x < 3f ? 0.3f : 1.5f);
             var b = new CatBody(t, 1f, 1f);
-            Run(t, b, 4f, 1.4f, () => CatPilot.Decide(t, b));
+            bool used = false;
+            var up = Path(0.6f, 0.5f);
+            for (float s = 0f; s < 6f; s += Dt)
+            {
+                CatPilot.Act(t, b, up, up);
+                used |= b.Maneuver == CatManeuver.JumpUp;
+                b.Step(t, Dt, 0.6f, 0f);
+            }
+            Assert.IsTrue(used);
             Assert.Greater(b.X, 3.5f);
             Assert.AreEqual(1.5f, b.Y, 0.001f);
             Assert.IsTrue(b.Grounded);
+        }
+
+        // 足場の端では、歩いたまま落ちずに、降りる動きで下の面へ着く。自分で降りたので、落ちた扱いにならない
+        [Test]
+        public void PilotClimbsDownAtAnEdge()
+        {
+            var t = Ground(x => x < 3f ? 1.5f : 0.3f);
+            var b = new CatBody(t, 1.5f, 2f);
+            bool used = false, fell = false;
+            var m = new CatMotion();
+            var path = Path(0.7f, -0.5f);
+            for (float s = 0f; s < 6f; s += Dt)
+            {
+                CatPilot.Act(t, b, path, path);
+                used |= b.Maneuver == CatManeuver.JumpDown;
+                b.Step(t, Dt, 0.6f * m.SpeedScale, 0f);
+                m.Advance(b, Dt);
+                fell |= m.Clip == CatClip.Fall || m.Clip == CatClip.Land;
+            }
+            Assert.IsTrue(used);
+            Assert.IsFalse(fell);
+            Assert.AreEqual(0.3f, b.Y, 0.001f);
+            Assert.Greater(b.X, 3.5f);
+        }
+
+        // 狭い切れ目は、降りずに跳び越す
+        [Test]
+        public void PilotLeapsOverANarrowGap()
+        {
+            var t = Ground(x => x < 3f || x > 3.6f ? 1.5f : 0.3f);
+            var b = new CatBody(t, 1.5f, 2f);
+            float lowest = 9f;
+            var path = Path(0.7f, -0.5f);
+            for (float s = 0f; s < 6f; s += Dt)
+            {
+                CatPilot.Act(t, b, path, path);
+                b.Step(t, Dt, 0.6f, 0f);
+                lowest = System.Math.Min(lowest, b.Y);
+            }
+            Assert.Greater(lowest, 1.4f);
+            Assert.Greater(b.X, 4f);
+            Assert.AreEqual(1.5f, b.Y, 0.001f);
+        }
+
+        // 跳び越すあいだは「跳ぶ」動きを見せる。落下の動きにしない
+        [Test]
+        public void LeapShowsTheAirClip()
+        {
+            var t = Ground(x => x < 3f || x > 3.6f ? 1.5f : 0.3f);
+            var b = new CatBody(t, 1.5f, 2f);
+            var m = new CatMotion();
+            var path = Path(0.7f, -0.5f);
+            bool air = false, fall = false;
+            for (float s = 0f; s < 6f; s += Dt)
+            {
+                CatPilot.Act(t, b, path, path);
+                b.Step(t, Dt, 0.6f, 0f);
+                m.Advance(b, Dt);
+                air |= m.Clip == CatClip.Air;
+                fall |= m.Clip == CatClip.Fall;
+            }
+            Assert.IsTrue(air);
+            Assert.IsFalse(fall);
         }
 
         [Test]
@@ -110,7 +206,8 @@ namespace Window.Tests
             bool squeezed = false;
             for (float s = 0f; s < 4f; s += Dt)
             {
-                b.Step(t, Dt, 1.4f, CatPilot.Decide(t, b));
+                CatPilot.Act(t, b, Path(0.6f, 0.5f), Path(0.7f, -0.5f));
+                b.Step(t, Dt, 1.4f, 0f);
                 squeezed |= b.Squeezing;
             }
             Assert.IsTrue(squeezed);

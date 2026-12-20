@@ -68,5 +68,44 @@
     "resolution": "720p",
     "prompt": "The camera slides sideways to the right at a perfectly constant, slow speed, exactly like filming out of the side window of a car creeping straight along this narrow lane at walking pace. The camera never rotates, never tilts, never zooms and never moves forward or back: it only slides to the right, always pointing exactly sideways and perfectly level, so the top of the wall stays a horizontal line at the same height in the frame. The scenery passes from right to left with natural, physically correct parallax: the asphalt, white line and gutter at the bottom pass fastest, the grey concrete block wall keeps running continuously and stays the same distance from the camera, and the houses, garden trees and utility poles behind it pass more slowly. Along the way the wall changes a little, as real walls do: one stretch is one block lower, there is one narrow gap between two wall sections just wide enough for a cat, and then the wall continues. New houses, trees and poles keep appearing from the right. Everything in the scene is completely static: nothing moves except the camera, no wind. Clear midday sunlight stays constant. No people, no cars, no bicycles, no animals, no text, no cuts. Sharp, steady, no motion blur, no camera shake. No sound needed.",
     "aspect": "9:16"
+  },
+  "cat_5_walk2": {
+    "reference": "tools/refs/cat_5_stand.png",
+    "duration": "5s",
+    "resolution": "720p",
+    "prompt": "The cat walks to the right with long, confident, purposeful strides, like a cat striding along the top of a wall, walking in place like on a treadmill so it stays in the centre of the frame at the same size. A natural real cat walk with a long stride: each front leg reaches far forward before the paw is placed, each hind leg pushes far back before it lifts, the shoulders and hips roll, the back stays level, the head bobs slightly, the tail is held up in a soft curve. Steady even rhythm, four-beat walk, never trotting or running. The camera is locked on the cat, seen exactly from the side, facing right. No ground, no floor line, no shadow. Photorealistic real orange tabby cat, exactly the same cat as in the image, natural anatomy, weight and timing of a real cat, real fur that moves and ripples with the motion, whiskers and tail reacting naturally. The background stays a perfectly flat, uniform pure green screen for the whole video: no objects, no scenery, no text. Bright even daylight, sharp, no motion blur, no cuts. No sound needed."
+  },
+  "cat_5_jumpup": {
+    "reference": "tools/refs/cat_5_stand.png",
+    "duration": "5s",
+    "resolution": "720p",
+    "scale": 0.28,
+    "place": [
+      0.26,
+      0.74
+    ],
+    "prompt": "The cat stands on an invisible floor in the lower left of the frame. It looks up at an invisible ledge above it and to the right, crouches low and gathers its hind legs under its body with a small wiggle of its hindquarters, then springs upward and forward in one powerful jump: the hind legs extend fully, the body stretches upward at a steep angle with the front paws reaching up, the front paws land first on top of the invisible ledge, which is about two cat body-heights higher than the floor, then the hind legs swing up and land beside them, and the cat stands on the ledge and takes two calm steps to the right. The camera is completely fixed for the whole video: it does not follow the cat, does not pan, tilt or zoom. The cat is seen exactly from the side, facing right, and stays the same size. The floor and the ledge are exactly the same pure green as the background, so they are completely invisible: draw no ledge, no wall, no floor, no edge line and no shadow anywhere. Photorealistic real orange tabby cat, exactly the same cat as in the image, natural anatomy, weight and timing of a real cat, real fur that moves and ripples with the motion, whiskers and tail reacting naturally. The background stays a perfectly flat, uniform pure green screen for the whole video: no objects, no scenery, no text. Bright even daylight, sharp, no motion blur, no cuts. No sound needed."
+  },
+  "cat_5_jumpdown": {
+    "reference": "tools/refs/cat_5_stand.png",
+    "duration": "5s",
+    "resolution": "720p",
+    "scale": 0.28,
+    "place": [
+      0.26,
+      0.3
+    ],
+    "prompt": "The cat stands on an invisible ledge in the upper left of the frame. It takes one step to the edge of the ledge, stops, lowers its head and looks down, crouches, and stretches its front paws down along the invisible wall below the edge. Then it drops down: it pushes off gently with its hind legs and descends front-first with its body angled steeply downward and its tail raised for balance, the front paws land first on the invisible floor, which is about two cat body-heights lower than the ledge, the hind legs land a moment after, the body compresses softly to absorb the landing, then the cat straightens up and takes two calm steps to the right. The camera is completely fixed for the whole video: it does not follow the cat, does not pan, tilt or zoom. The cat is seen exactly from the side, facing right, and stays the same size. The floor and the ledge are exactly the same pure green as the background, so they are completely invisible: draw no ledge, no wall, no floor, no edge line and no shadow anywhere. Photorealistic real orange tabby cat, exactly the same cat as in the image, natural anatomy, weight and timing of a real cat, real fur that moves and ripples with the motion, whiskers and tail reacting naturally. The background stays a perfectly flat, uniform pure green screen for the whole video: no objects, no scenery, no text. Bright even daylight, sharp, no motion blur, no cuts. No sound needed."
+  },
+  "cat_5_walk3": {
+    "reference": "tools/refs/cat_5_stand.png",
+    "duration": "5s",
+    "resolution": "720p",
+    "scale": 0.22,
+    "place": [
+      0.12,
+      0.55
+    ],
+    "prompt": "The cat walks from the left side of the frame all the way across to the right side on an invisible floor, in real time at a normal relaxed walking pace of a real cat, in a straight level line. A natural real cat walk: four-beat gait with long relaxed strides, each paw is placed and then stays firmly planted on the spot without sliding while the body moves forward over it, shoulders and hips rolling, head bobbing slightly, tail held up in a soft curve. It does not stop, turn, trot or run. The floor is exactly the same pure green as the background, so it is completely invisible: draw no floor, no line and no shadow. The camera is completely fixed for the whole video: it does not follow the cat, does not pan, tilt or zoom. The cat is seen exactly from the side, facing right, and stays the same size. Photorealistic real orange tabby cat, exactly the same cat as in the image, natural anatomy, weight and timing of a real cat, real fur that moves and ripples with the motion, whiskers and tail reacting naturally. The background stays a perfectly flat, uniform pure green screen for the whole video: no objects, no scenery, no text. Bright even daylight, sharp, no motion blur, no cuts. No sound needed."
   }
 }

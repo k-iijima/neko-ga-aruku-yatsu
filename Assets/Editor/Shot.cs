@@ -310,10 +310,21 @@ namespace Window.EditorTools
         sealed class Clip
         {
             public List<Texture2D> Frames = new List<Texture2D>();
-            public float Cx, Cy, GroundPxPerFrame;
+            public float Cx, Cy, GroundPxPerFrame, MppScale = 1f;
+            public ClipMeta Meta;
+
+            /// <summary>体の通り道（跳び乗る、降りる）。mpp は、この動きの絵の1画素あたりの m。</summary>
+            public CatPath Path(float mpp) => new CatPath
+            {
+                Duration = Meta.duration, NaturalDx = Meta.dx_px * mpp, NaturalDy = Meta.dy_px * mpp, U = Meta.path_u, V = Meta.path_v,
+            };
         }
 
-        [Serializable] class ClipMeta { public float cx, cy, fps, ground_px_per_frame; }
+        [Serializable] class ClipMeta
+        {
+            public float cx, cy, fps, ground_px_per_frame, mpp_scale = 1f, dx_px, dy_px, duration;
+            public float[] path_u, path_v;
+        }
         [Serializable] class Lane
         {
             public float x0, step;
@@ -342,6 +353,8 @@ namespace Window.EditorTools
             clip.Cx = meta.cx;
             clip.Cy = meta.cy;
             clip.GroundPxPerFrame = meta.ground_px_per_frame;
+            clip.MppScale = meta.mpp_scale > 0f ? meta.mpp_scale : 1f;
+            clip.Meta = meta;
             return clip;
         }
 
@@ -361,16 +374,21 @@ namespace Window.EditorTools
                 { CatClip.Walk, LoadClip(a[0] + "_walk") }, { CatClip.Run, LoadClip(a[0] + "_run") },
                 { CatClip.Air, LoadClip(a[0] + "_air") }, { CatClip.Fall, LoadClip(a[0] + "_fall") },
                 { CatClip.Land, LoadClip(a[0] + "_land") }, { CatClip.Squeeze, LoadClip(a[0] + "_squeeze") },
+                { CatClip.JumpUp, LoadClip(a[0] + "_jumpup") }, { CatClip.JumpDown, LoadClip(a[0] + "_jumpdown") },
             };
+            var upPath = clips[CatClip.JumpUp].Path(mpp * clips[CatClip.JumpUp].MppScale);
+            var downPath = clips[CatClip.JumpDown].Path(mpp * clips[CatClip.JumpDown].MppScale);
+            Debug.Log($"[Shot] 跳び乗る動き: 上へ {upPath.NaturalDy:F2} m、前へ {upPath.NaturalDx:F2} m、{upPath.Duration:F2} 秒。"
+                + $"降りる動き: 下へ {-downPath.NaturalDy:F2} m、前へ {downPath.NaturalDx:F2} m、{downPath.Duration:F2} 秒");
             // 歩くときの重心の高さ。空中の動きは、重心がこの高さに来るように置く
-            float centreHeight = clips[CatClip.Walk].Cy * mpp;
+            float centreHeight = clips[CatClip.Walk].Cy * mpp * clips[CatClip.Walk].MppScale;
             float speed = kmh / 3.6f;
             var body = new CatBody(terrain, camStart.x + catOffset, camStart.y + 3f);
             // 絵を等倍（1秒24コマ）で回したときに体が進む速さ。着いている足が絵の中で後ろへ動く速さから決まる
             var motion = new CatMotion
             {
-                WalkNaturalSpeed = clips[CatClip.Walk].GroundPxPerFrame * mpp * 24f,
-                RunNaturalSpeed = clips[CatClip.Run].GroundPxPerFrame * mpp * 24f,
+                WalkNaturalSpeed = clips[CatClip.Walk].GroundPxPerFrame * mpp * clips[CatClip.Walk].MppScale * 24f,
+                RunNaturalSpeed = clips[CatClip.Run].GroundPxPerFrame * mpp * clips[CatClip.Run].MppScale * 24f,
             };
             Debug.Log($"[Shot] 等倍での速さ: 歩き {motion.WalkNaturalSpeed:F2} m/s、走り {motion.RunNaturalSpeed:F2} m/s。車は {speed:F2} m/s");
             const int Sub = 4;
@@ -386,7 +404,8 @@ namespace Window.EditorTools
                     float t = (i + k / (float)Sub) / fps, dt = 1f / (fps * Sub);
                     float want = camStart.x + speed * t + catOffset;
                     float target = speed + Mathf.Clamp((want - body.X) * 1.5f, -speed * 0.6f, speed * 1.5f);
-                    body.Step(terrain, dt, target * motion.SpeedScale, CatPilot.Decide(terrain, body));
+                    CatPilot.Act(terrain, body, upPath, downPath);
+                    body.Step(terrain, dt, target * motion.SpeedScale, 0f);
                     motion.Advance(body, dt);
                     if (motion.Clip != last)
                     {
@@ -397,14 +416,16 @@ namespace Window.EditorTools
                 view.Now = i / fps;
                 view.Position = camStart + new Vector3(speed * i / fps, 0f, 0f);
                 var clip = clips[motion.Clip];
-                bool once = motion.Clip == CatClip.Air || motion.Clip == CatClip.Land;
+                bool path = motion.Clip == CatClip.JumpUp || motion.Clip == CatClip.JumpDown;
+                bool once = motion.Clip == CatClip.Air || motion.Clip == CatClip.Land || path;
+                float cm = mpp * clip.MppScale;
                 int n = clip.Frames.Count;
                 int frame = once ? Mathf.Min(n - 1, Mathf.FloorToInt(motion.Time * (n - 1))) : Mathf.FloorToInt(motion.Time * 24f) % n;
                 var tex = clip.Frames[frame];
-                bool air = motion.Clip == CatClip.Air || motion.Clip == CatClip.Fall;
-                float w = tex.width * mpp, h = tex.height * mpp;
-                float left = body.X - clip.Cx * mpp;
-                float bottom = air ? body.Y + centreHeight - clip.Cy * mpp : body.Y;
+                bool air = motion.Clip == CatClip.Air || motion.Clip == CatClip.Fall || path;
+                float w = tex.width * cm, h = tex.height * cm;
+                float left = body.X - clip.Cx * cm;
+                float bottom = air ? body.Y + centreHeight - clip.Cy * cm : body.Y;
                 float lineZ = lane.At(body.X);
                 if (follow >= 0f)
                 {

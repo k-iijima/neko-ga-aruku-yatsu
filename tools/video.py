@@ -52,9 +52,13 @@ def main() -> int:
         # キャラクター: 緑の背景の真ん中に置く
         art = art.crop(art.split()[3].point(lambda v: 255 if v > 16 else 0).getbbox())
         canvas = Image.new("RGBA", (1280, 720), GREEN + (255,))
-        scale = min(1280 * 0.6 / art.width, 720 * 0.6 / art.height)
+        # "scale" は画面に対する大きさ、"place" は絵の真ん中を置く位置（左上から 0〜1）。
+        # カメラを固定して跳ぶ・降りる動きを作るときは、小さめにして、動く先を空けておく
+        size, place = entry.get("scale", 0.6), entry.get("place", [0.5, 0.5])
+        scale = min(1280 * size / art.width, 720 * size / art.height)
         art = art.resize((round(art.width * scale), round(art.height * scale)), Image.LANCZOS)
-        canvas.alpha_composite(art, ((1280 - art.width) // 2, (720 - art.height) // 2))
+        canvas.alpha_composite(art, (round(1280 * place[0] - art.width / 2), round(720 * place[1] - art.height / 2)))
+        print(f"元の絵を {scale:.3f} 倍で置く（tools/video_frames.py の --size に渡す値）")
     else:
         # 景色: 絵をそのまま最初の1コマにする。縦長（"aspect": "9:16"）にもできる
         canvas = art.resize((720, 1280) if entry.get("aspect") == "9:16" else (1280, 720), Image.LANCZOS)

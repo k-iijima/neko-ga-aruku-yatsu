@@ -2,6 +2,30 @@ using System;
 
 namespace Window.Core
 {
+    public enum CatManeuver { None, JumpUp, JumpDown }
+
+    /// <summary>
+    /// 決まった動き（高い所へ跳び乗る、低い所へ降りる）のあいだに体が通る道。実物の動きの動画から取る。
+    /// 始点を (0,0)、終点を (1,1) とした割合で持ち、実際の高さと距離に合わせて伸び縮みさせる。
+    /// 絵の姿勢と体の位置が同じ動画から来るので、踏み切り、空中、着地の姿勢が位置とずれない。
+    /// </summary>
+    public sealed class CatPath
+    {
+        /// <summary>元の動きの長さ（秒）と、そのとき体が動いた距離（m。上と前が正）。</summary>
+        public float Duration, NaturalDx, NaturalDy;
+        /// <summary>時間を等分した各点での、横と縦の進み具合。</summary>
+        public float[] U, V;
+
+        public void Sample(float progress, out float u, out float v)
+        {
+            float f = Math.Max(0f, Math.Min(1f, progress)) * (U.Length - 1);
+            int i = Math.Min(U.Length - 2, (int)f);
+            float k = f - i;
+            u = U[i] + (U[i + 1] - U[i]) * k;
+            v = V[i] + (V[i + 1] - V[i]) * k;
+        }
+    }
+
     /// <summary>
     /// ネコの体。当たり判定の升目の上で、歩く、跳ぶ、落ちる、着地する、狭い所をくぐる。
     /// 位置は足元の真ん中。単位は m と秒。重力は現実と同じ値。
@@ -34,8 +58,14 @@ namespace Window.Core
         public float LastDrop { get; private set; }
         /// <summary>直前の踏み切りの上向きの速さ。</summary>
         public float LastJumpSpeed { get; private set; }
+        /// <summary>決まった動きの最中か。その種類と、進み具合（0〜1）。</summary>
+        public CatManeuver Maneuver { get; private set; }
+        public float ManeuverProgress { get; private set; }
 
         float _peak;
+        bool _started;
+        CatPath _path;
+        float _fromX, _fromY, _toX, _toY, _pathSeconds;
 
         public CatBody(TerrainGrid terrain, float x, float y)
         {
@@ -45,11 +75,74 @@ namespace Window.Core
             _peak = Y;
         }
 
+        /// <summary>
+        /// 決まった動きを始める。地面にいるときだけ始められる。終点 (toX, toY) は、着地する足元の位置。
+        /// 動く高さが元の動きと違えば、かかる時間を高さの平方根に比例して変える（落ちる時間は高さの平方根に比例する）。
+        /// </summary>
+        public bool Begin(CatManeuver kind, CatPath path, float toX, float toY)
+        {
+            if (!Grounded || Maneuver != CatManeuver.None) return false;
+            Maneuver = kind;
+            _path = path;
+            _fromX = X;
+            _fromY = Y;
+            _toX = toX;
+            _toY = toY;
+            float ratio = Math.Abs(path.NaturalDy) > 0.01f ? Math.Abs((toY - Y) / path.NaturalDy) : 1f;
+            // 動きの大半は、構える時間と着地を収める時間で、高さでは変わらない。空中の分だけ少し延ばす
+            _pathSeconds = path.Duration * Math.Max(1f, Math.Min(1.2f, (float)Math.Sqrt(ratio)));
+            ManeuverProgress = 0f;
+            Grounded = false;
+            Squeezing = false;
+            _started = true;
+            return true;
+        }
+
+        /// <summary>地面から、横向きの速さも付けて跳ぶ（切れ目を跳び越すとき）。</summary>
+        public bool Leap(float vx, float vy)
+        {
+            if (!Grounded || Maneuver != CatManeuver.None) return false;
+            Vx = vx;
+            Vy = vy;
+            Grounded = false;
+            _started = true;
+            LastJumpSpeed = vy;
+            AirTime = 0f;
+            _peak = Y;
+            return true;
+        }
+
         /// <param name="targetSpeed">進みたい速さ。</param>
         /// <param name="jumpSpeed">0 より大きければ、地面にいるときにその上向きの速さで跳ぶ。</param>
         public void Step(TerrainGrid terrain, float dt, float targetSpeed, float jumpSpeed)
         {
-            JustJumped = JustLanded = false;
+            // Begin や Leap で始めた動きは、次の一歩で「跳んだ」と知らせる
+            JustJumped = _started;
+            _started = false;
+            JustLanded = false;
+            if (Maneuver != CatManeuver.None)
+            {
+                ManeuverProgress += dt / _pathSeconds;
+                _path.Sample(ManeuverProgress, out float u, out float v);
+                float nx = _fromX + (_toX - _fromX) * u, ny = _fromY + (_toY - _fromY) * v;
+                Vx = (nx - X) / dt;
+                Vy = (ny - Y) / dt;
+                X = nx;
+                Y = ny;
+                AirTime += dt;
+                if (ManeuverProgress < 1f) return;
+                X = _toX;
+                Y = _toY;
+                Vy = 0f;
+                Vx = Math.Max(0f, Math.Min(targetSpeed, Vx));
+                Maneuver = CatManeuver.None;
+                Grounded = true;
+                JustLanded = true;
+                LastDrop = 0f;      // 自分で降りたので、落ちた扱いにしない
+                AirTime = 0f;
+                _peak = Y;
+                return;
+            }
             float accel = (Grounded ? GroundAccel : AirAccel) * dt;
             Vx += Math.Max(-accel, Math.Min(accel, targetSpeed - Vx));
 

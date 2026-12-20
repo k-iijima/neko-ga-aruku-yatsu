@@ -7,6 +7,14 @@
         上下の動きと二重にならないようにする）。--centerx は横だけそろえる（足が地面に着いている動き用。
         縦までそろえると、しゃがんだときに足が浮く）。重心が絵のどこにあるかは meta.json に書く
         --plant は、コマごとに足の下端を同じ高さにそろえる（歩きのように、いつもどれかの足が着いている動き用）
+        --path は、カメラを固定して作った動き（跳び乗る、降りる）用。体の重心が画面の中を通った道を meta.json に書く。
+        ゲームでは、体をこの道に沿って動かす（始点と終点を、実際の高さと距離に合わせて伸び縮みさせる）
+        --size は、この動画でネコを画面に置いたときの倍率（tools/video.py が出力する値）。動画ごとにネコの映る大きさが
+        違うので、1画素が実寸で何 m かを合わせるのに使う
+        --steady は、動画の途中でネコの映る大きさが変わるのを直す。カメラを固定するよう指示しても、生成された動画は
+        少しずつ寄っていくことがある（跳び乗る動画で約1.4倍、降りる動画で約1.65倍）。体の面積の平方根がコマに対して
+        まっすぐ増えるとみなして、その分だけ各コマを縮め、通り道も画面の真ん中を中心に縮める
+        --match <動きの名前> は、最初の数コマの体の面積が、その動き（歩きなど）と同じ実寸になるように倍率を決める
 
 くり返す動きでは、着いている足が1コマに何画素うしろへ動くか（ground_px_per_frame）も測って meta.json に書く。
 これが「この絵を1コマ進めたら、体は地面の上をどれだけ進むべきか」で、ゲームでは進んだ距離に合わせて絵を進める。
@@ -75,37 +83,54 @@ def main() -> None:
 
 
 def ground_speed(loop: list) -> float:
-    """着いている足が、1コマに何画素うしろへ動くか。足の裏のあたりの横の並びを、次のコマと重ねて測る。"""
-    h, w = loop[0].shape[:2]
-    profiles = []
+    """着いている足が、1コマに何画素うしろへ動くか。足の裏の高さにある足を1本ずつ見つけ、次のコマの同じ足まで追う。"""
+    paws = []
     for f in loop:
-        a = f[..., 3].astype(np.float32) / 255
-        low = np.nonzero(a > 0.5)[0].max()
-        profiles.append(a[max(0, low - int(h * 0.05)):low + 1].sum(0))
-    shifts = []
-    for i, p in enumerate(profiles):
-        q = profiles[(i + 1) % len(profiles)]
-        best = (-1.0, 0)
-        for d in range(-80, 21):
-            a, b = p[max(0, -d):w - max(0, d)], q[max(0, d):w - max(0, -d)]
-            c = float((a * b).sum()) / (float(np.linalg.norm(a) * np.linalg.norm(b)) + 1e-6)
-            if c > best[0]:
-                best = (c, d)
-        shifts.append(best[1])
-    back = [-d for d in shifts if d < 0]
+        a = f[..., 3] > 128
+        low = np.nonzero(a)[0].max()
+        strip = a[low - 10:low + 1].any(0).astype(np.uint8).reshape(1, -1)
+        n, lab = cv2.connectedComponents(strip)
+        paws.append([float(np.nonzero(lab[0] == k)[0].mean()) for k in range(1, n)])
+    moves = []
+    for i, now in enumerate(paws):
+        nxt = paws[(i + 1) % len(paws)]
+        for x in now:
+            near = [y - x for y in nxt if abs(y - x) < 30]
+            if near:
+                moves.append(min(near, key=abs))
+    back = [-m for m in moves if m < -2]
     return float(np.median(back)) if back else 0.0
 
 
 def write(name: str, loop: list) -> None:
     h, w = loop[0].shape[:2]
+    zoom = np.ones(len(loop))
+    if "--steady" in sys.argv:
+        size = np.sqrt([float((f[..., 3] > 128).sum()) for f in loop])
+        fit = np.polyval(np.polyfit(np.arange(len(loop)), size, 1), np.arange(len(loop)))
+        zoom = fit[0] / fit
+        print(f"大きさの直し: 最後のコマを {zoom[-1]:.2f} 倍に縮める")
+    path = None
+    if "--path" in sys.argv:
+        cs = np.array([[np.nonzero(f[..., 3] > 128)[1].mean(), np.nonzero(f[..., 3] > 128)[0].mean()] for f in loop])
+        cs = np.array([w / 2, h / 2]) + (cs - np.array([w / 2, h / 2])) * zoom[:, None]
+        k = np.ones(3) / 3
+        cs = np.stack([np.convolve(np.pad(cs[:, i], 1, mode="edge"), k, mode="valid") for i in (0, 1)], axis=1)
+        start, end = cs[:2].mean(0), cs[-2:].mean(0)
+        path = {"path_u": [round(float(v), 4) for v in (cs[:, 0] - start[0]) / (end[0] - start[0])],
+                "path_v": [round(float(v), 4) for v in (cs[:, 1] - start[1]) / (end[1] - start[1])],
+                "dx_px": float(end[0] - start[0]), "dy_px": float(start[1] - end[1]), "duration": len(loop) / 24.0}
+        print(f"通り道: 横 {path['dx_px']:.0f} 画素、縦 {path['dy_px']:.0f} 画素（上が正）、{path['duration']:.2f} 秒")
     both, only_x = "--center" in sys.argv, "--centerx" in sys.argv
     centre_y = float(np.mean([np.nonzero(f[..., 3] > 128)[0].mean() for f in loop]))
     if both or only_x:
         moved = []
-        for f in loop:
+        for f, z in zip(loop, zoom):
             ys, xs = np.nonzero(f[..., 3] > 128)
-            m = np.float32([[1, 0, w / 2 - xs.mean()], [0, 1, (h / 2 - ys.mean()) if both else 0]])
-            moved.append(cv2.warpAffine(f, m, (w, h), flags=cv2.INTER_LINEAR, borderValue=(0, 0, 0, 0)))
+            # 重心を絵の真ん中へ運び、そこを中心に大きさを直す
+            ty = (h / 2 - z * ys.mean()) if both else (1 - z) * ys.mean()
+            m = np.float32([[z, 0, w / 2 - z * xs.mean()], [0, z, ty]])
+            moved.append(cv2.warpAffine(f, m, (w, h), flags=cv2.INTER_AREA if z < 1 else cv2.INTER_LINEAR, borderValue=(0, 0, 0, 0)))
         loop = moved
         if both:
             centre_y = h / 2
@@ -128,8 +153,18 @@ def write(name: str, loop: list) -> None:
     # 重心の位置（切り出した絵の左下から、画素）。横をそろえていなければ、横は絵の真ん中とみなす
     import json
     cx = (w / 2 - x0) if (both or only_x) else (x1 - x0) / 2
-    (out / "meta.json").write_text(json.dumps({"cx": float(cx), "cy": float(y1 - centre_y), "fps": 24,
-                                               "ground_px_per_frame": speed}), encoding="utf-8")
+    meta = {"cx": float(cx), "cy": float(y1 - centre_y), "fps": 24, "ground_px_per_frame": speed,
+            "mpp_scale": 1.0 / float(sys.argv[sys.argv.index("--size") + 1]) if "--size" in sys.argv else 1.0}
+    if "--match" in sys.argv:
+        ref = ROOT / "Assets" / "Generated" / "animation" / sys.argv[sys.argv.index("--match") + 1]
+        ref_scale = json.loads((ref / "meta.json").read_text(encoding="utf-8")).get("mpp_scale", 1.0)
+        ref_area = np.mean([float((cv2.imread(str(f), cv2.IMREAD_UNCHANGED)[..., 3] > 128).sum()) for f in sorted(ref.glob("*.png"))])
+        own_area = np.mean([float((f[..., 3] > 128).sum()) for f in loop[:3]])
+        meta["mpp_scale"] = float(ref_scale * np.sqrt(ref_area / own_area))
+        print(f"倍率: 1画素を基準の {meta['mpp_scale']:.3f} 倍の長さとする（{ref.name} の体の大きさに合わせた）")
+    if path:
+        meta.update(path)
+    (out / "meta.json").write_text(json.dumps(meta), encoding="utf-8")
     if speed:
         print(f"着いている足は1コマに {speed:.1f} 画素うしろへ動く")
     print(f"{len(loop)} 枚、{x1 - x0}x{y1 - y0} -> {out}")
