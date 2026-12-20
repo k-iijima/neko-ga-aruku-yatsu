@@ -1,9 +1,11 @@
-"""ドット絵のキャラクターを、Nano Banana 3（gemini-nano-banana-3）で実写の姿に描き直す。
+"""実写の絵を Nano Banana 3（gemini-nano-banana-3）で作る。ドット絵のキャラクターを実写に描き直す、
+または文だけから景色の1コマを作る。
 
     python tools/photoreal.py cat_5             送る内容を見るだけ
     python tools/photoreal.py cat_5 --execute   生成する（有料）
 
-何を元に、どう描き直すかは tools/photoreal_catalog.json に書く。出力は Assets/Generated/icon/<ID>.png（背景が透明）。
+何を元に、どう描くかは tools/photoreal_catalog.json に書く（reference を省くと文だけから作る）。
+出力は、既定で Assets/Generated/icon/<ID>.png（背景が透明）。out と background で変えられる。
 鍵は .env の GEMINI_API_KEY（有料枠の物。このモデルに無料枠はない）。
 すでに出力があれば作り直さない。失敗したら、同じ物をすぐ流し直さず原因を確かめる（二重に課金しない）。
 仕様は 2026-12-20 に公式ページで確かめた: https://aistudio.google.com/docs/image-generation
@@ -40,26 +42,29 @@ def find_image(node):
 def main() -> int:
     name = [a for a in sys.argv[1:] if not a.startswith("--")][0]
     entry = json.loads(CATALOG.read_text(encoding="utf-8"))[name]
-    src, dst = ROOT / entry["reference"], ROOT / "Assets" / "Generated" / "icon" / f"{name}.png"
+    dst = ROOT / entry.get("out", f"Assets/Generated/icon/{name}.png")
+    background = entry.get("background", "transparent")
     if dst.exists():
         print("SKIP", dst)
         return 0
-    # 小さなドット絵のままだと形が読み取りにくいので、ぼかさずに拡大して送る
-    img = Image.open(src).convert("RGBA")
-    scale = max(1, 768 // max(img.width, img.height))
-    img = img.resize((img.width * scale, img.height * scale), Image.NEAREST)
-    buf = io.BytesIO()
-    img.save(buf, "PNG")
+    parts = [{"type": "text", "text": entry["prompt"]}]
+    note = "文だけ"
+    if "reference" in entry:
+        # 小さなドット絵のままだと形が読み取りにくいので、ぼかさずに拡大して送る
+        img = Image.open(ROOT / entry["reference"]).convert("RGBA")
+        scale = max(1, 768 // max(img.width, img.height))
+        img = img.resize((img.width * scale, img.height * scale), Image.NEAREST)
+        buf = io.BytesIO()
+        img.save(buf, "PNG")
+        parts.append({"type": "image", "mime_type": "image/png", "data": base64.b64encode(buf.getvalue()).decode()})
+        note = f"入力 {img.width}x{img.height}"
     body = {
         "model": MODEL,
-        "input": [
-            {"type": "text", "text": entry["prompt"]},
-            {"type": "image", "mime_type": "image/png", "data": base64.b64encode(buf.getvalue()).decode()},
-        ],
-        "response_format": {"type": "image", "background": "transparent", "mime_type": "image/png",
-                            "aspect_ratio": entry["aspect"], "image_size": "1K"},
+        "input": parts,
+        "response_format": {"type": "image", "background": background, "mime_type": "image/png",
+                            "aspect_ratio": entry["aspect"], "image_size": entry.get("size", "1K")},
     }
-    print("PLAN" if "--execute" not in sys.argv else "GENERATE", dst, MODEL, f"入力 {img.width}x{img.height}", f"出力 1K {entry['aspect']} 透明")
+    print("PLAN" if "--execute" not in sys.argv else "GENERATE", dst, MODEL, note, f"出力 {entry.get('size', '1K')} {entry['aspect']} {background}")
     if "--execute" not in sys.argv:
         return 0
 

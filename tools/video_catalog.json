@@ -1,0 +1,51 @@
+{
+  "cat_5_run": {
+    "reference": "Assets/Generated/icon/cat_5.png",
+    "duration": "4s",
+    "resolution": "720p",
+    "prompt": "This orange tabby cat gallops at full speed to the right, seen exactly from the side, running in place on the spot like on a treadmill so it stays in the centre of the frame at the same size. Natural real cat running motion: legs stretch out and gather under the body in a steady repeating gallop cycle, tail streaming behind, ears back slightly. The camera is completely fixed: no camera movement, no zoom, no cuts. The background stays a perfectly flat, uniform pure green screen for the whole video, with no ground, no floor line, no shadow, no scenery and no text. Sharp, photorealistic, bright even daylight. No sound needed."
+  },
+  "stage_wall": {
+    "reference": "data/video/stage_wall_first.png",
+    "green": false,
+    "duration": "15s",
+    "resolution": "720p",
+    "prompt": "The camera slides sideways to the right at a perfectly constant speed, exactly like filming out of the side window of a car driving straight along this road at about 20 km/h. The camera never rotates, never tilts, never zooms and never moves forward or back: it only slides to the right, always pointing exactly sideways and perfectly level, so the top of the wall stays a horizontal line at the same height in the frame. The scenery passes from right to left with natural, physically correct parallax: the road and white line in the foreground pass fastest, the long grey concrete block wall across the road keeps running continuously the whole time and never ends, never has a gate or a gap, and the houses, garden trees and utility poles with power lines behind it pass more slowly. New houses, trees and poles keep appearing from the right. Everything in the scene is completely static: nothing moves except the camera, no wind, laundry does not move. Clear midday sunlight stays constant. No people, no cars, no bicycles, no animals, no text, no cuts. Sharp, steady, no motion blur, no camera shake. No sound needed."
+  },
+  "cat_5_jump": {
+    "reference": "Assets/Generated/icon/cat_5.png",
+    "duration": "4s",
+    "resolution": "720p",
+    "prompt": "The cat gallops to the right, then gathers itself and makes one big powerful leap forward and upward: the hind legs push off hard, the body stretches out fully in the air with front paws reaching forward and tail streaming, it hangs in the air for a moment, then lands on its front paws, the hind legs swing under, and it keeps galloping. The camera is completely locked on the cat: it follows the cat so the cat stays in the centre of the frame at the same size the whole time, seen exactly from the side, facing right. No zoom, no cuts. The background stays a perfectly flat, uniform pure green screen for the whole video: no ground, no floor line, no shadow, no objects, no scenery, no text. Photorealistic real orange tabby cat, same cat as in the image, natural anatomy and weight, real fur that moves and ripples with the motion, whiskers and tail reacting naturally. Bright even daylight, sharp, no motion blur. No sound needed."
+  },
+  "cat_5_fall": {
+    "reference": "Assets/Generated/icon/cat_5.png",
+    "duration": "5s",
+    "resolution": "720p",
+    "prompt": "The cat suddenly has nothing under its paws and falls straight down through the air for a long time. In the air it twists its body to get its feet underneath it (the cat righting reflex), then spreads all four legs wide like a parachute, back arched, tail whipping for balance, fur and whiskers blown upward by the rushing air, ears flattened, eyes wide open. At the end it lands on all four paws on an unseen surface, crouches very low to absorb the impact, then lifts its head. The camera is completely locked on the cat: it follows the cat so the cat stays in the centre of the frame at the same size the whole time, seen exactly from the side, facing right. No zoom, no cuts. The background stays a perfectly flat, uniform pure green screen for the whole video: no ground, no floor line, no shadow, no objects, no scenery, no text. Photorealistic real orange tabby cat, same cat as in the image, natural anatomy and weight, real fur that moves and ripples with the motion, whiskers and tail reacting naturally. Bright even daylight, sharp, no motion blur. No sound needed."
+  },
+  "cat_5_squeeze": {
+    "reference": "Assets/Generated/icon/cat_5.png",
+    "duration": "5s",
+    "resolution": "720p",
+    "prompt": "The cat slows from a run, crouches low and squeezes its whole body through a very narrow invisible gap, moving to the right: head goes first with ears flattened back and eyes narrowed, the shoulders narrow, the body stretches long and thin with the belly close to the ground, it wriggles and pulls itself through with its front paws, the hips come last, then it pops out, gives its fur a quick shake and trots on. The camera is completely locked on the cat: it follows the cat so the cat stays in the centre of the frame at the same size the whole time, seen exactly from the side, facing right. No zoom, no cuts. The background stays a perfectly flat, uniform pure green screen for the whole video: no ground, no floor line, no shadow, no objects, no scenery, no text. Photorealistic real orange tabby cat, same cat as in the image, natural anatomy and weight, real fur that moves and ripples with the motion, whiskers and tail reacting naturally. Bright even daylight, sharp, no motion blur. No sound needed."
+  },
+  "cat_5_falling": {
+    "reference": "Assets/Generated/icon/cat_5_fall_pose.png",
+    "duration": "4s",
+    "resolution": "720p",
+    "prompt": "The cat keeps falling straight down through open air for the whole video and never lands, seen exactly from the side, head to the right. Its legs stay spread wide and paddle a little, its tail whips and circles for balance, its fur, ears and whiskers flutter strongly upward in the rushing air, its body sways slightly, and its eyes are wide. The camera is completely locked on the cat: it follows the cat so the cat stays in the centre of the frame at the same size the whole time. No zoom, no cuts. The background stays a perfectly flat, uniform pure green screen for the whole video: no ground, no floor line, no shadow, no objects, no scenery, no text. Photorealistic real orange tabby cat, same cat as in the image, natural anatomy and weight, real fur that moves and ripples, whiskers and tail reacting naturally. Bright even daylight, sharp, no motion blur. No sound needed."
+  },
+  "cat_5_land": {
+    "reference": "Assets/Generated/icon/cat_5_fall_pose.png",
+    "duration": "4s",
+    "resolution": "720p",
+    "prompt": "The cat falls for a brief moment and then lands on all four paws on an unseen surface, seen exactly from the side, head to the right: the front paws touch first, then the hind paws, the whole body compresses into a very deep crouch to absorb the impact with the belly almost touching down and the fur rippling from the shock, the tail dips and swings, then the cat slowly rises, gives its fur a quick shake and looks ahead, calm again. The camera is completely locked on the cat: it follows the cat so the cat stays in the centre of the frame at the same size the whole time. No zoom, no cuts. The background stays a perfectly flat, uniform pure green screen for the whole video: no ground, no floor line, no shadow, no objects, no scenery, no text. Photorealistic real orange tabby cat, same cat as in the image, natural anatomy and weight, real fur that moves and ripples, whiskers and tail reacting naturally. Bright even daylight, sharp, no motion blur. No sound needed."
+  },
+  "cat_5_face_react": {
+    "reference": "Assets/Generated/icon/cat_5_face.png",
+    "duration": "5s",
+    "resolution": "720p",
+    "prompt": "Close-up of the cat's face. It starts calm. Then something surprises it: the ears snap forward, the eyes go very wide with large round pupils, the whiskers push forward and the head pulls back slightly. A moment later it relaxes: the ears soften, it gives one long slow happy blink, and its whiskers and the fur on its cheeks and neck stir gently in a light breeze. The head stays in the centre of the frame at the same size. The camera is completely locked on the cat: it follows the cat so the cat stays in the centre of the frame at the same size the whole time. No zoom, no cuts. The background stays a perfectly flat, uniform pure green screen for the whole video: no ground, no floor line, no shadow, no objects, no scenery, no text. Photorealistic real orange tabby cat, same cat as in the image, natural anatomy and weight, real fur that moves and ripples, whiskers and tail reacting naturally. Bright even daylight, sharp, no motion blur. No sound needed."
+  }
+}

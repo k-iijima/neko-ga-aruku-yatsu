@@ -8,5 +8,22 @@
     "reference": "Assets/Generated/icon/cat_4.png",
     "aspect": "3:2",
     "prompt": "Redraw this pixel-art cat as a photorealistic photograph of a real, cute young orange tabby cat with a white chest and white paws. Keep the same pose and direction: full body, seen exactly from the side, running fast to the right in a full stretch gallop, tail streaming behind. Real fur with visible tabby stripes, real whiskers, bright eyes, natural cat proportions. Lit by clear midday sunlight from the upper left, like a telephoto photo taken outdoors. Sharp focus, no motion blur. The whole body including the tail and all four paws is inside the frame, nothing cropped, and the cat fills most of the frame. Transparent background: no ground, no cast shadow on the ground, no scenery, no text."
+  },
+  "stage_wall_first": {
+    "aspect": "16:9",
+    "size": "1K",
+    "background": "opaque",
+    "out": "data/video/stage_wall_first.png",
+    "prompt": "A single frame from a smartphone video filmed out of the left side window of a car driving along a quiet Japanese residential road at noon on a clear sunny day. The camera points exactly sideways, perfectly level, at child eye height. Bottom of the frame: the grey asphalt road surface with a white edge line, then a narrow gutter. Across the road, about ten metres away, a long continuous grey concrete block wall (Japanese burokku-bei, about 1.6 metres high, weathered, with a flat top) runs perfectly parallel to the road across the whole frame from the left edge to the right edge without any gap or gate; its flat top is a clean horizontal line slightly above the middle of the frame. Behind the wall: ordinary Japanese two-storey houses with tiled roofs, garden trees, laundry on a balcony, concrete utility poles with many power lines, and a clear blue sky with a few small clouds. No people, no cars, no bicycles, no animals, no text, no window frame, no reflections. Sharp deep focus, natural colours, realistic and slightly imperfect like real phone footage."
+  },
+  "cat_5_fall_pose": {
+    "reference": "Assets/Generated/icon/cat_5.png",
+    "aspect": "3:2",
+    "prompt": "This is a photograph of a real young orange tabby cat with a white chest and white paws. Make a new photograph of exactly the same cat (same fur pattern, same face, same colours), photorealistic, real fur, clear midday sunlight from the upper left, sharp focus, no motion blur. Transparent background: no ground, no shadow, no scenery, no text. New pose: the cat is falling through the air, seen exactly from the side, head to the right. Its body is horizontal, belly down, all four legs spread wide and reaching downward with toes splayed like a parachute, back slightly arched, tail raised straight up for balance, fur and whiskers blown upward by the rushing air, ears flattened sideways, eyes wide open and startled. The whole body including the tail and all four paws is inside the frame and fills most of the frame."
+  },
+  "cat_5_face": {
+    "reference": "Assets/Generated/icon/cat_5.png",
+    "aspect": "1:1",
+    "prompt": "This is a photograph of a real young orange tabby cat with a white chest and white paws. Make a new photograph of exactly the same cat (same fur pattern, same face, same colours), photorealistic, real fur, clear midday sunlight from the upper left, sharp focus, no motion blur. Transparent background: no ground, no shadow, no scenery, no text. New framing: a close-up of the cat's head and shoulders, seen from the side and turned slightly toward the camera (three-quarter view), facing right, with a calm neutral expression, ears upright, long white whiskers fully visible. The head fills most of the frame and nothing is cropped."
   }
 }

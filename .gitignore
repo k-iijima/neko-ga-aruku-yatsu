@@ -44,3 +44,7 @@ __pycache__/
 # 公開データから学習した確認用の 3DGS（配布しない）
 /Assets/DevData/
 /Assets/DevData.meta
+
+# 生成動画から抜いた実写の連番（大きい。元の動画は data/video にあり、tools/video_frames.py で作り直せる）
+/Assets/Generated/animation/cat_5_*/
+/Assets/Generated/animation/cat_5_*.meta
