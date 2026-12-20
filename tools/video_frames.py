@@ -2,6 +2,10 @@
 
     python tools/video_frames.py cat_5_run                 くり返す動き（走る、落ち続ける）。1周期を自動で探す
     python tools/video_frames.py cat_5_jump --range 30,80  1回きりの動き（跳ぶ、着地、すり抜ける）。使うコマの範囲を指定する
+    python tools/video_frames.py cat_5_jump --range 40,68 --as cat_5_air --center
+        --as で出力の名前を変える。--center は、コマごとに体の重心をそろえる（位置を物理で動かすときに、絵の中の
+        上下の動きと二重にならないようにする）。--centerx は横だけそろえる（足が地面に着いている動き用。
+        縦までそろえると、しゃがんだときに足が浮く）。重心が絵のどこにあるかは meta.json に書く
 
 1. 緑を抜いて背景を透明にする。
 2. くり返す動きなら、1周期を探す（似た姿勢に戻る2コマの間）。頭の1秒は止め絵からの動き出しなので使わない。
@@ -29,6 +33,7 @@ def key_green(bgr: np.ndarray) -> np.ndarray:
 
 def main() -> None:
     name = sys.argv[1]
+    out_name = sys.argv[sys.argv.index("--as") + 1] if "--as" in sys.argv else name
     video = ROOT / "data" / "video" / f"{name}.mp4"
     cap = cv2.VideoCapture(str(video))
     fps = cap.get(cv2.CAP_PROP_FPS)
@@ -42,7 +47,7 @@ def main() -> None:
 
     if "--range" in sys.argv:
         a, b = (int(v) for v in sys.argv[sys.argv.index("--range") + 1].split(","))
-        write(name, frames[a:b])
+        write(out_name, frames[a:b])
         return
 
     small = np.stack([cv2.resize(f, (160, 90), interpolation=cv2.INTER_AREA).astype(np.float32) for f in frames])
@@ -58,10 +63,22 @@ def main() -> None:
                 best = (d, a, b)
     _, a, b = best
     print(f"周期: {a} 〜 {b}（{b - a} コマ、{(b - a) / fps:.2f} 秒）、つなぎ目の差 {best[0]:.2f}")
-    write(name, frames[a:b])
+    write(out_name, frames[a:b])
 
 
 def write(name: str, loop: list) -> None:
+    h, w = loop[0].shape[:2]
+    both, only_x = "--center" in sys.argv, "--centerx" in sys.argv
+    centre_y = float(np.mean([np.nonzero(f[..., 3] > 128)[0].mean() for f in loop]))
+    if both or only_x:
+        moved = []
+        for f in loop:
+            ys, xs = np.nonzero(f[..., 3] > 128)
+            m = np.float32([[1, 0, w / 2 - xs.mean()], [0, 1, (h / 2 - ys.mean()) if both else 0]])
+            moved.append(cv2.warpAffine(f, m, (w, h), flags=cv2.INTER_LINEAR, borderValue=(0, 0, 0, 0)))
+        loop = moved
+        if both:
+            centre_y = h / 2
     mask = np.max(np.stack([f[..., 3] for f in loop]), axis=0) > 24
     ys, xs = np.nonzero(mask)
     x0, x1, y0, y1 = xs.min(), xs.max() + 1, ys.min(), ys.max() + 1
@@ -71,6 +88,10 @@ def write(name: str, loop: list) -> None:
         old.unlink()
     for i, f in enumerate(loop, 1):
         cv2.imwrite(str(out / f"{name}_{i:02d}.png"), f[y0:y1, x0:x1])
+    # 重心の位置（切り出した絵の左下から、画素）。横をそろえていなければ、横は絵の真ん中とみなす
+    import json
+    cx = (w / 2 - x0) if (both or only_x) else (x1 - x0) / 2
+    (out / "meta.json").write_text(json.dumps({"cx": float(cx), "cy": float(y1 - centre_y), "fps": 24}), encoding="utf-8")
     print(f"{len(loop)} 枚、{x1 - x0}x{y1 - y0} -> {out}")
 
 

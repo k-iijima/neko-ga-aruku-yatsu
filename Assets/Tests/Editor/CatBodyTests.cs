@@ -1,0 +1,139 @@
+using NUnit.Framework;
+using Window.Core;
+
+namespace Window.Tests
+{
+    public class CatBodyTests
+    {
+        const float Dt = 1f / 120f;
+
+        // 地面の高さを x ごとに決めた地形。cell = 5cm、x は 0〜10m、y は 0〜3m
+        static TerrainGrid Ground(System.Func<float, float> height, System.Func<float, float, bool> extra = null)
+        {
+            const int cols = 200, rows = 60;
+            const float cell = 0.05f;
+            var cells = new byte[cols * rows];
+            for (int r = 0; r < rows; r++)
+            {
+                for (int c = 0; c < cols; c++)
+                {
+                    float x = (c + 0.5f) * cell, y = (r + 0.5f) * cell;
+                    if (y < height(x) || (extra != null && extra(x, y))) cells[r * cols + c] = 1;
+                }
+            }
+            return new TerrainGrid(cols, rows, 0f, 0f, cell, cells);
+        }
+
+        static void Run(TerrainGrid t, CatBody b, float seconds, float speed, System.Func<float> jump = null)
+        {
+            for (float s = 0f; s < seconds; s += Dt) b.Step(t, Dt, speed, jump?.Invoke() ?? 0f);
+        }
+
+        [Test]
+        public void WalksAlongFlatGround()
+        {
+            var t = Ground(x => 1f);
+            var b = new CatBody(t, 1f, 2f);
+            Assert.AreEqual(1f, b.Y, 0.001f);
+            Run(t, b, 2f, 1.4f);
+            Assert.IsTrue(b.Grounded);
+            Assert.AreEqual(1f, b.Y, 0.001f);
+            Assert.AreEqual(1f + 1.4f * 2f, b.X, 0.2f);
+        }
+
+        [Test]
+        public void FallsOffTheEndOfAWallAndLands()
+        {
+            var t = Ground(x => x < 3f ? 1.5f : 0.3f);
+            var b = new CatBody(t, 2f, 2f);
+            bool landed = false;
+            float drop = 0f;
+            for (float s = 0f; s < 3f; s += Dt)
+            {
+                b.Step(t, Dt, 1.4f, 0f);
+                if (b.JustLanded) { landed = true; drop = b.LastDrop; }
+            }
+            Assert.IsTrue(landed);
+            Assert.AreEqual(1.2f, drop, 0.06f);
+            Assert.AreEqual(0.3f, b.Y, 0.001f);
+            Assert.IsTrue(b.Grounded);
+        }
+
+        [Test]
+        public void IsStoppedByAWallItCannotStepOver()
+        {
+            var t = Ground(x => x < 3f ? 0.3f : 1.5f);
+            var b = new CatBody(t, 1f, 1f);
+            Run(t, b, 3f, 1.4f);
+            Assert.IsTrue(b.Blocked);
+            Assert.Less(b.X, 3f - CatBody.Width * 0.5f + 0.01f);
+        }
+
+        [Test]
+        public void StepsOverASmallBump()
+        {
+            var t = Ground(x => x < 3f ? 0.3f : 0.4f);
+            var b = new CatBody(t, 1f, 1f);
+            Run(t, b, 3f, 1.4f);
+            Assert.Greater(b.X, 4f);
+            Assert.AreEqual(0.4f, b.Y, 0.001f);
+        }
+
+        [Test]
+        public void PilotJumpsOntoAWall()
+        {
+            var t = Ground(x => x < 3f ? 0.3f : 1.5f);
+            var b = new CatBody(t, 1f, 1f);
+            Run(t, b, 4f, 1.4f, () => CatPilot.Decide(t, b));
+            Assert.Greater(b.X, 3.5f);
+            Assert.AreEqual(1.5f, b.Y, 0.001f);
+            Assert.IsTrue(b.Grounded);
+        }
+
+        [Test]
+        public void SqueezesUnderALowBeam()
+        {
+            // 地面から 20cm 上に梁。立った高さ（30cm）では通れず、低くした高さ（16cm）なら通れる
+            var t = Ground(x => 0.3f, (x, y) => x > 3f && x < 4f && y > 0.5f && y < 0.7f);
+            var b = new CatBody(t, 1f, 0.4f);
+            bool squeezed = false;
+            for (float s = 0f; s < 4f; s += Dt)
+            {
+                b.Step(t, Dt, 1.4f, CatPilot.Decide(t, b));
+                squeezed |= b.Squeezing;
+            }
+            Assert.IsTrue(squeezed);
+            Assert.Greater(b.X, 4.5f);
+            Assert.IsFalse(b.Squeezing);
+        }
+
+        [Test]
+        public void DiggingRemovesTheGround()
+        {
+            var t = Ground(x => 1f);
+            var b = new CatBody(t, 2f, 2f);
+            Assert.Greater(t.Dig(1.5f, 0.5f, 2.5f, 1.0f), 0);
+            Run(t, b, 1f, 0f);
+            Assert.AreEqual(0.5f, b.Y, 0.001f);
+        }
+
+        [Test]
+        public void MotionShowsFallThenLanding()
+        {
+            var t = Ground(x => x < 3f ? 1.5f : 0.3f);
+            var b = new CatBody(t, 2.5f, 2f);
+            var m = new CatMotion();
+            bool fell = false, landed = false;
+            for (float s = 0f; s < 3f; s += Dt)
+            {
+                b.Step(t, Dt, 1.4f * m.SpeedScale, 0f);
+                m.Advance(b, Dt);
+                fell |= m.Clip == CatClip.Fall;
+                landed |= m.Clip == CatClip.Land;
+            }
+            Assert.IsTrue(fell);
+            Assert.IsTrue(landed);
+            Assert.AreEqual(CatClip.Walk, m.Clip);
+        }
+    }
+}

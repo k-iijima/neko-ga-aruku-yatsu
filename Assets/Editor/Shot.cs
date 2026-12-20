@@ -29,6 +29,9 @@ namespace Window.EditorTools
     ///   -erode "半径,奥行きの倍率[,升目]"   キャラクターのまわりの景色をドット絵に変える（妄想の侵食）。升目（m）を省くとキャラクターのドット1つと同じ
     ///   -move "x,y,z,幅,高さ,奥行き,跳ねる高さ,傾き"   箱の中の粒を1つの物にして、カメラと並んで跳ねながら進ませる
     ///   -void "奥行き,地面の高さ"          粒のない所に、ドット絵の裏側を見せる
+    ///   -phys "接頭辞,奥行き,画素あたりm"  -film で、ネコを物理で動かす。当たり判定は Assets/DevData/名前.terrain.bytes、
+    ///                          動きは 接頭辞_walk、_run、_air、_fall、_land、_squeeze のフォルダ。跳ぶ時は確認用の操縦が決める。
+    ///                          車（カメラ）は -kmh で進み、ネコは -ninja の x のずれの位置を保とうとして追いかける
     ///   -stage                 組み立てた場面（Assets/DevData/名前.unity）を、Unity のカメラを通して撮る
     /// </summary>
     public static class Shot
@@ -188,6 +191,11 @@ namespace Window.EditorTools
                         breaks.Add((new Bounds(new Vector3(Num(v[0]), Num(v[1]), Num(v[2])), new Vector3(Num(v[3]), Num(v[4]), Num(v[5]))), Num(v[6])));
                     }
                     view.BreakPush = new Vector3(Num(Arg("-push") ?? "0"), 1.5f, 0f);
+                    if (Arg("-phys") != null)
+                    {
+                        PhysFilm(cloud, material, spriteMaterial, view, pos, kmh, fps, frames, name, Num(ninja.Split(',')[0]));
+                        return;
+                    }
                     string[] dig = Arg("-dig")?.Split(',');
                     string[] pit = Arg("-pit")?.Split(',');
                     string[] nin = ninja?.Split(',');
@@ -266,6 +274,88 @@ namespace Window.EditorTools
             if (log) Debug.Log($"[Shot] {path} {watch.ElapsedMilliseconds} ms、描いた数 {SplatDraw.LastDrawn}");
             UnityEngine.Object.DestroyImmediate(tex);
             rt.Release();
+        }
+
+        sealed class Clip
+        {
+            public List<Texture2D> Frames = new List<Texture2D>();
+            public float Cx, Cy;
+        }
+
+        [Serializable] class ClipMeta { public float cx, cy, fps; }
+
+        static Clip LoadClip(string folder)
+        {
+            var clip = new Clip();
+            string[] files = Directory.GetFiles(folder, "*.png");
+            Array.Sort(files, StringComparer.Ordinal);
+            foreach (string f in files)
+            {
+                var t = new Texture2D(2, 2, TextureFormat.RGBA32, false, true) { filterMode = FilterMode.Bilinear, wrapMode = TextureWrapMode.Clamp };
+                t.LoadImage(File.ReadAllBytes(f));
+                clip.Frames.Add(t);
+            }
+            var meta = JsonUtility.FromJson<ClipMeta>(File.ReadAllText(folder + "/meta.json"));
+            clip.Cx = meta.cx;
+            clip.Cy = meta.cy;
+            return clip;
+        }
+
+        /// <summary>ネコを物理で動かして撮る。体の状態から動きを選び、絵の重心を体の位置に合わせて置く。</summary>
+        static void PhysFilm(SplatCloud cloud, Material material, Material spriteMaterial, SplatView view, Vector3 camStart,
+            float kmh, float fps, int frames, string name, float catOffset)
+        {
+            string[] a = Arg("-phys").Split(',');
+            float lineZ = Num(a[1]), mpp = Num(a[2]);
+            var terrain = TerrainGrid.FromBytes(File.ReadAllBytes($"Assets/DevData/{name}.terrain.bytes"));
+            var clips = new Dictionary<CatClip, Clip>
+            {
+                { CatClip.Walk, LoadClip(a[0] + "_walk") }, { CatClip.Run, LoadClip(a[0] + "_run") },
+                { CatClip.Air, LoadClip(a[0] + "_air") }, { CatClip.Fall, LoadClip(a[0] + "_fall") },
+                { CatClip.Land, LoadClip(a[0] + "_land") }, { CatClip.Squeeze, LoadClip(a[0] + "_squeeze") },
+            };
+            // 歩くときの重心の高さ。空中の動きは、重心がこの高さに来るように置く
+            float centreHeight = clips[CatClip.Walk].Cy * mpp;
+            float speed = kmh / 3.6f;
+            var body = new CatBody(terrain, camStart.x + catOffset, camStart.y + 3f);
+            var motion = new CatMotion();
+            const int Sub = 4;
+            var log = new System.Text.StringBuilder();
+            CatClip last = CatClip.Walk;
+            for (int i = 0; i < frames; i++)
+            {
+                for (int k = 0; k < Sub; k++)
+                {
+                    float t = (i + k / (float)Sub) / fps, dt = 1f / (fps * Sub);
+                    float want = camStart.x + speed * t + catOffset;
+                    float target = speed + Mathf.Clamp((want - body.X) * 1.5f, -speed * 0.6f, speed * 1.5f);
+                    body.Step(terrain, dt, target * motion.SpeedScale, CatPilot.Decide(terrain, body));
+                    motion.Advance(body, dt);
+                    if (motion.Clip != last)
+                    {
+                        log.Append($" {t:F2}s {motion.Clip}@x{body.X:F1},y{body.Y:F2}");
+                        last = motion.Clip;
+                    }
+                }
+                view.Now = i / fps;
+                view.Position = camStart + new Vector3(speed * i / fps, 0f, 0f);
+                var clip = clips[motion.Clip];
+                bool once = motion.Clip == CatClip.Air || motion.Clip == CatClip.Land;
+                int n = clip.Frames.Count;
+                int frame = once ? Mathf.Min(n - 1, Mathf.FloorToInt(motion.Time * (n - 1))) : Mathf.FloorToInt(motion.Time * 24f) % n;
+                var tex = clip.Frames[frame];
+                bool air = motion.Clip == CatClip.Air || motion.Clip == CatClip.Fall;
+                float w = tex.width * mpp, h = tex.height * mpp;
+                float left = body.X - clip.Cx * mpp;
+                float bottom = air ? body.Y + centreHeight - clip.Cy * mpp : body.Y;
+                var sprites = new List<SplatSprite>
+                {
+                    new SplatSprite { Texture = tex, Tint = Color.white, Position = new Vector3(left + w * 0.5f, bottom, lineZ), Size = new Vector2(w, h) },
+                };
+                Save(cloud, material, spriteMaterial, view, sprites, 1920, 1080, $"shots/{name}_film/{i:0000}.png", false);
+            }
+            Debug.Log($"[Shot] 動きの移り変わり:{log}");
+            Debug.Log($"[Shot] shots/{name}_film/ {frames} コマ");
         }
 
         static void StageShot(string name)

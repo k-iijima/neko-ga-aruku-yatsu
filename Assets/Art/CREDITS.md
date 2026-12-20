@@ -10,3 +10,5 @@
 | `../Generated/icon/ninja_1.png` 〜 `ninja_4.png` | PixelLab（create-image-pixen）で生成。指示文は `tools/asset_catalog.json` | PixelLab の利用規約。生成物でモデルを学習しない | 2026-12-20 |
 | `../Generated/icon/ninja_5.png`、`cat_5.png` | Nano Banana 3（gemini-nano-banana-3）で、4段階目のドット絵から描き直し。指示文は `tools/photoreal_catalog.json` | Gemini API の利用規約 | 2026-12-20 |
 | `../Generated/icon/cat_1.png` 〜 `cat_4.png`、`../Generated/animation/cat_2_run/`、`cat_3_run/` | PixelLab（create-image-pixen、animate-with-text-v3）で生成。指示文は `tools/asset_catalog.json` | PixelLab の利用規約。生成物でモデルを学習しない | 2026-12-20 |
+| `../Generated/icon/cat_5_fall_pose.png`、`cat_5_face.png` | Nano Banana 3 で、`cat_5.png` から同じネコの別の姿勢と顔のアップを作った。指示文は `tools/photoreal_catalog.json` | Gemini API の利用規約 | 2026-12-20 |
+| `data/video/*.mp4`（追跡しない）と、そこから抜いた `../Generated/animation/cat_5*/` | Gemini Omni Flash（gemini-omni-1.2-flash）で生成。指示文は `tools/video_catalog.json` | Gemini API の利用規約 | 2026-12-20 |

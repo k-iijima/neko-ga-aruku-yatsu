@@ -46,5 +46,5 @@ __pycache__/
 /Assets/DevData.meta
 
 # 生成動画から抜いた実写の連番（大きい。元の動画は data/video にあり、tools/video_frames.py で作り直せる）
-/Assets/Generated/animation/cat_5_*/
-/Assets/Generated/animation/cat_5_*.meta
+/Assets/Generated/animation/cat_5*/
+/Assets/Generated/animation/cat_5*.meta

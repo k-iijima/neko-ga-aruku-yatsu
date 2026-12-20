@@ -47,5 +47,11 @@
     "duration": "5s",
     "resolution": "720p",
     "prompt": "Close-up of the cat's face. It starts calm. Then something surprises it: the ears snap forward, the eyes go very wide with large round pupils, the whiskers push forward and the head pulls back slightly. A moment later it relaxes: the ears soften, it gives one long slow happy blink, and its whiskers and the fur on its cheeks and neck stir gently in a light breeze. The head stays in the centre of the frame at the same size. The camera is completely locked on the cat: it follows the cat so the cat stays in the centre of the frame at the same size the whole time. No zoom, no cuts. The background stays a perfectly flat, uniform pure green screen for the whole video: no ground, no floor line, no shadow, no objects, no scenery, no text. Photorealistic real orange tabby cat, same cat as in the image, natural anatomy and weight, real fur that moves and ripples, whiskers and tail reacting naturally. Bright even daylight, sharp, no motion blur. No sound needed."
+  },
+  "cat_5_walk": {
+    "reference": "Assets/Generated/icon/cat_5.png",
+    "duration": "5s",
+    "resolution": "720p",
+    "prompt": "The cat slows down from its run and then simply walks to the right at a calm, relaxed, steady pace for the rest of the video, walking in place like on a treadmill. A natural real cat walk: four-beat gait, one paw lifting at a time, shoulders rolling, head gently bobbing, tail held up in a soft curve and swaying, ears forward, looking ahead with a content expression. The camera is completely locked on the cat: it follows the cat so the cat stays in the centre of the frame at the same size the whole time, seen exactly from the side, facing right. No zoom, no cuts. The background stays a perfectly flat, uniform pure green screen for the whole video: no ground, no floor line, no shadow, no objects, no scenery, no text. Photorealistic real orange tabby cat, same cat as in the image, natural anatomy and weight, real fur that moves and ripples with the motion, whiskers and tail reacting naturally. Bright even daylight, sharp, no motion blur. No sound needed."
   }
 }
