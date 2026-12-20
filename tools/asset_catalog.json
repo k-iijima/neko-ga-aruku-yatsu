@@ -30,5 +30,49 @@
       192
     ],
     "prompt": "Full body ninja running to the right, dark navy shinobi outfit and hood, red headband with long tail flowing behind, short sword on back, mid-stride running pose, realistic adult proportions, detailed cloth folds and wrappings, sunlight from upper left, no floor"
+  },
+  "cat_1": {
+    "kind": "icon",
+    "size": [
+      16,
+      16
+    ],
+    "prompt": "Tiny cute orange tabby cat with white chest and white paws, running fast to the right, full stretch gallop, side view, tail streaming behind, very simple chunky shapes, no floor"
+  },
+  "cat_2": {
+    "kind": "icon",
+    "size": [
+      48,
+      32
+    ],
+    "prompt": "Cute orange tabby cat with white chest and white paws, running fast to the right, full stretch gallop, side view, tail streaming behind, big head, simple readable silhouette, no floor"
+  },
+  "cat_3": {
+    "kind": "icon",
+    "size": [
+      96,
+      64
+    ],
+    "prompt": "Cute orange tabby cat with white chest and white paws, running fast to the right, full stretch gallop, side view, tail streaming behind, soft fur shading, bright eyes, no floor"
+  },
+  "cat_4": {
+    "kind": "icon",
+    "size": [
+      192,
+      128
+    ],
+    "prompt": "Cute orange tabby cat with white chest and white paws, running fast to the right, full stretch gallop, side view, tail streaming behind, natural cat proportions, detailed striped fur, whiskers, sunlight from upper left, no floor"
+  },
+  "cat_2_run": {
+    "kind": "animation",
+    "reference": "refs/cat_2.png",
+    "frames": 8,
+    "prompt": "the cat runs fast to the right in a looping gallop cycle, legs stretching out and gathering under the body, tail streaming behind, body stays in place"
+  },
+  "cat_3_run": {
+    "kind": "animation",
+    "reference": "refs/cat_3.png",
+    "frames": 8,
+    "prompt": "the cat runs fast to the right in a looping gallop cycle, legs stretching out and gathering under the body, tail streaming behind, body stays in place"
   }
 }

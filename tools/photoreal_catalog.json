@@ -1,0 +1,12 @@
+{
+  "ninja_5": {
+    "reference": "Assets/Generated/icon/ninja_4.png",
+    "aspect": "2:3",
+    "prompt": "Redraw this pixel-art character as a photorealistic photograph of a real person wearing a real costume. Keep the same pose and direction: full body, seen exactly from the side, running to the right, mid-stride. Keep the same design: dark navy shinobi outfit and hood, red headband with a long tail flowing behind, grey arm guards, short sword carried at the waist. Real woven fabric, real skin, natural proportions. Lit by clear midday sunlight from the upper left, like a telephoto photo taken outdoors. Sharp focus, no motion blur. The whole body is inside the frame, nothing cropped. Transparent background: no ground, no cast shadow on the ground, no scenery, no text."
+  },
+  "cat_5": {
+    "reference": "Assets/Generated/icon/cat_4.png",
+    "aspect": "3:2",
+    "prompt": "Redraw this pixel-art cat as a photorealistic photograph of a real, cute young orange tabby cat with a white chest and white paws. Keep the same pose and direction: full body, seen exactly from the side, running fast to the right in a full stretch gallop, tail streaming behind. Real fur with visible tabby stripes, real whiskers, bright eyes, natural cat proportions. Lit by clear midday sunlight from the upper left, like a telephoto photo taken outdoors. Sharp focus, no motion blur. The whole body including the tail and all four paws is inside the frame, nothing cropped, and the cat fills most of the frame. Transparent background: no ground, no cast shadow on the ground, no scenery, no text."
+  }
+}

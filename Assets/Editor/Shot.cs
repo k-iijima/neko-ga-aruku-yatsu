@@ -17,7 +17,7 @@ namespace Window.EditorTools
     ///   -game "x,高さ,奥行き"   ゲームの視点（真横、水平）で撮る。高さと奥行きは撮影の線からのずれ
     ///   -kmh 80 -shutter 250   ゲームの視点での速さと露光時間（1/250秒）。ぶれの長さが決まる
     ///   -ninja "x,y,z,身長"     忍者を立てる。x は画面の真ん中からのずれ、y と z は Unity の座標（m）
-    ///   -art ファイル           忍者の絵（PNG）。なければ仮の絵
+    ///   -art ファイルかフォルダ  キャラクターの絵（PNG）。フォルダなら中の連番を走るアニメーションとして回す（-film のとき、1秒12コマ）
     ///   -film "秒,fps"          -game の位置から -kmh の速さで進みながら連続で撮る（shots/名前_film/）
     ///   -break "x,y,z,幅,高さ,奥行き,秒"   -film の途中の時刻に、箱の中を壊す（Unity の座標、m）。; で区切って複数
     ///   -dig "y,幅,高さ,開始秒"            -film の間、忍者の x に付いて動く四角で掘り続ける。y は四角の中心
@@ -100,11 +100,21 @@ namespace Window.EditorTools
                 }
                 string ninja = Arg("-ninja");
                 Texture2D tex;
+                var run = new List<Texture2D>();
                 string art = Arg("-art");
                 if (art != null)
                 {
-                    tex = new Texture2D(2, 2, TextureFormat.RGBA32, false, true) { filterMode = FilterMode.Point, wrapMode = TextureWrapMode.Clamp };
-                    tex.LoadImage(File.ReadAllBytes(art));
+                    string[] files = Directory.Exists(art) ? Directory.GetFiles(art, "*.png") : new[] { art };
+                    Array.Sort(files, StringComparer.Ordinal);
+                    foreach (string f in files)
+                    {
+                        var t = new Texture2D(2, 2, TextureFormat.RGBA32, false, true) { filterMode = FilterMode.Point, wrapMode = TextureWrapMode.Clamp };
+                        t.LoadImage(File.ReadAllBytes(f));
+                        run.Add(t);
+                    }
+                    // 連番の先頭は元の絵（止め絵）なので、走りの回しからは外す
+                    if (run.Count > 2) run.RemoveAt(0);
+                    tex = run[0];
                 }
                 else
                 {
@@ -116,6 +126,7 @@ namespace Window.EditorTools
                     if (ninja == null) return null;
                     string[] q = ninja.Split(',');
                     float tall = Num(q[3]);
+                    if (run.Count > 1) tex = run[Mathf.FloorToInt(view.Now * 12f) % run.Count];
                     if (erode != null)
                     {
                         view.ErodeCenter = new Vector3(camX + Num(q[0]), Num(q[1]) + tall * 0.5f, Num(q[2]));
