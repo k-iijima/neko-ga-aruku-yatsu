@@ -40,6 +40,11 @@ namespace Window.App
         [Range(0f, 1f)] public float follow = 0.36f;
         public Vector2 sun = new Vector2(35f, 55f);
         public bool autopilot = true;
+
+        [Header("音")]
+        public AudioClip hissSound;
+        [Range(0f, 1f)] public float hissVolume = 0.8f;
+        public float hissDelay = 0.1f;      // 威嚇を始めてから、口が開くまで（秒）。音はそこで鳴らす
         public float edgeMargin = 1.5f;
 
         SplatCloud _cloud;
@@ -53,7 +58,8 @@ namespace Window.App
         Mesh _quadMesh;
         Camera _camera;
         float _lastViewTime = -1f, _pressY;
-        bool _flicked, _onButton;
+        bool _flicked, _onButton, _wasHissing;
+        AudioSource _voice;
         Texture2D _hissIcon;
         const float FlickUp = 0.08f;       // 押したまま、画面の高さのこの割合だけ上へ動かしたら跳ぶ
         readonly List<SplatSprite> _sprites = new List<SplatSprite>(4);
@@ -86,6 +92,13 @@ namespace Window.App
             _quad.transform.localPosition = new Vector3(0f, 0f, 1f);
             _quad.AddComponent<MeshFilter>().sharedMesh = _quadMesh;
             _quad.AddComponent<MeshRenderer>().sharedMaterial = _present;
+
+            // 音は、ネコの声だけ。聞く側（AudioListener）がなければ、カメラに付ける
+            _voice = gameObject.GetComponent<AudioSource>();
+            if (_voice == null) _voice = gameObject.AddComponent<AudioSource>();
+            _voice.playOnAwake = false;
+            _voice.spatialBlend = 0f;
+            if (FindFirstObjectByType<AudioListener>() == null) gameObject.AddComponent<AudioListener>();
 
             Restart();
             RenderPipelineManager.beginCameraRendering += OnBeginCamera;
@@ -123,6 +136,15 @@ namespace Window.App
             if (!Application.isPlaying || _director == null) return;
             ReadInput();
             _director.Advance(Mathf.Min(Time.deltaTime, 0.1f));
+            // 威嚇が始まったら、口が開く頃に声を出す。絵だけ、音だけで伝えない
+            bool hissing = _director.Motion.Hissing;
+            if (hissing && !_wasHissing && hissSound != null)
+            {
+                _voice.clip = hissSound;
+                _voice.volume = hissVolume;
+                _voice.PlayDelayed(hissDelay);
+            }
+            _wasHissing = hissing;
         }
 
         /// <summary>

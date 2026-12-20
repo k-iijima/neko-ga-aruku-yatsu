@@ -74,5 +74,10 @@
     "reference": "refs/cat_3.png",
     "frames": 8,
     "prompt": "the cat runs fast to the right in a looping gallop cycle, legs stretching out and gathering under the body, tail streaming behind, body stays in place"
+  },
+  "cat_hiss": {
+    "kind": "sfx",
+    "seconds": 1.5,
+    "prompt": "A single real domestic cat hiss, close microphone: one sharp, breathy, aggressive hiss with a slight spitting attack at the start, lasting about one second and fading out. Dry outdoor recording, no reverb, no growl before it, no meow, no music, no other sounds."
   }
 }
