@@ -39,6 +39,7 @@ namespace Window.Core
         public const float StepUp = 0.12f;           // またいで上がれる段差
         public const float GroundAccel = 12f;
         public const float AirAccel = 2f;
+        public const float MaxOvershoot = 0.10f;     // 跳び乗るとき、着く面より上へ行きすぎてよい高さ（m）
 
         public float X { get; private set; }
         public float Y { get; private set; }
@@ -65,7 +66,7 @@ namespace Window.Core
         float _peak;
         bool _started;
         CatPath _path;
-        float _fromX, _fromY, _toX, _toY, _pathSeconds;
+        float _fromX, _fromY, _toX, _toY, _pathSeconds, _overshoot = 1f;
 
         public CatBody(TerrainGrid terrain, float x, float y)
         {
@@ -91,6 +92,12 @@ namespace Window.Core
             float ratio = Math.Abs(path.NaturalDy) > 0.01f ? Math.Abs((toY - Y) / path.NaturalDy) : 1f;
             // 動きの大半は、構える時間と着地を収める時間で、高さでは変わらない。空中の分だけ少し延ばす
             _pathSeconds = path.Duration * Math.Max(1f, Math.Min(1.2f, (float)Math.Sqrt(ratio)));
+            // 元の動きは、終点より少し高い所を通ってから下りて着く。高さを引き伸ばすと、その「行きすぎ」も一緒に
+            // 伸びて、塀のはるか上を通ってしまう。行きすぎは MaxOvershoot までに抑える
+            float peak = 1f;
+            foreach (float v in path.V) peak = Math.Max(peak, v);
+            float over = (peak - 1f) * Math.Abs(toY - Y);
+            _overshoot = over > MaxOvershoot ? MaxOvershoot / over : 1f;
             ManeuverProgress = 0f;
             Grounded = false;
             Squeezing = false;
@@ -124,6 +131,7 @@ namespace Window.Core
             {
                 ManeuverProgress += dt / _pathSeconds;
                 _path.Sample(ManeuverProgress, out float u, out float v);
+                if (v > 1f) v = 1f + (v - 1f) * _overshoot;
                 float nx = _fromX + (_toX - _fromX) * u, ny = _fromY + (_toY - _fromY) * v;
                 Vx = (nx - X) / dt;
                 Vy = (ny - Y) / dt;
@@ -205,8 +213,14 @@ namespace Window.Core
             float half = Width * 0.5f;
             if (Grounded)
             {
-                // 足の下が空いたら落ち始める
+                // 足の下が空いたら落ち始める。ただし、またげる高さの下りは、落ちずにそのまま足を下ろす
                 if (t.SolidBox(X - half, Y - 0.03f, X + half, Y)) return;
+                float below = Math.Max(Math.Max(t.GroundBelow(X - half + 0.01f, Y), t.GroundBelow(X + half - 0.01f, Y)), t.GroundBelow(X, Y));
+                if (Y - below <= StepUp)
+                {
+                    Y = below;
+                    return;
+                }
                 Grounded = false;
                 _peak = Y;
                 AirTime = 0f;

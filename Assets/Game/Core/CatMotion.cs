@@ -7,7 +7,9 @@ namespace Window.Core
     /// <summary>体の状態から、どの動きの何秒目を見せるかを決める。</summary>
     public sealed class CatMotion
     {
-        public const float RunAbove = 0.9f;          // これより速ければ走り（m/s）
+        public const float RunAbove = 1.0f;          // これより速ければ走りに変える（m/s）
+        public const float WalkBelow = 0.75f;        // これより遅ければ歩きに戻す。境目に幅を持たせ、細かく入れ替わらないようにする
+        public const float GaitHold = 0.4f;          // 歩きと走りを入れ替えたら、この秒数は入れ替えない
         public const float HardLanding = 0.5f;       // これより高くから落ちたら、着地の動きを見せる（m）
         public const float LandSeconds = 0.7f;
         public const float FallAfter = 0.12f;        // 跳ばずに足場を失ってから、落下の動きに変えるまで（秒）
@@ -27,7 +29,7 @@ namespace Window.Core
         /// <summary>着地の動きの間は足が止まる。速さに掛ける倍率。</summary>
         public float SpeedScale => _land > 0f ? 0.15f : 1f;
 
-        float _land;
+        float _land, _gaitHold;
         bool _jumped;
         float _lastX = float.NaN;
 
@@ -55,15 +57,29 @@ namespace Window.Core
             {
                 // 跳んだ直後は跳ぶ動き。踏み切りと同じ高さへ戻る頃を過ぎても空中なら、落下の動きに変える
                 float jumpAir = 2f * body.LastJumpSpeed / CatBody.Gravity;
-                next = _jumped && body.AirTime < jumpAir * 1.05f ? CatClip.Air
+                next = _jumped && body.AirTime < jumpAir + 0.25f ? CatClip.Air
                     : !_jumped && body.AirTime < FallAfter ? Clip
                     : CatClip.Fall;
             }
             else if (body.Squeezing) next = CatClip.Squeeze;
-            else next = Math.Abs(body.Vx) > RunAbove ? CatClip.Run : CatClip.Walk;
+            else
+            {
+                float speed = Math.Abs(body.Vx);
+                bool run = Clip == CatClip.Run;
+                if (Clip != CatClip.Run && Clip != CatClip.Walk)
+                {
+                    // 跳んだ直後は勢いで速いだけなので、歩きから始める
+                    run = false;
+                    _gaitHold = GaitHold;
+                }
+                else if (_gaitHold <= 0f) run = Clip == CatClip.Run ? speed > WalkBelow : speed > RunAbove;
+                next = run ? CatClip.Run : CatClip.Walk;
+            }
+            _gaitHold -= dt;
 
             if (next != Clip)
             {
+                if ((next == CatClip.Run || next == CatClip.Walk) && (Clip == CatClip.Run || Clip == CatClip.Walk)) _gaitHold = GaitHold;
                 Clip = next;
                 Time = 0f;
             }

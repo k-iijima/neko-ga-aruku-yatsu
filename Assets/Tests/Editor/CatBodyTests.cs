@@ -134,6 +134,62 @@ namespace Window.Tests
             Assert.IsTrue(b.Grounded);
         }
 
+        // またげる高さの下りは、落ちる動きを挟まずにそのまま歩く
+        [Test]
+        public void WalksDownASmallStepWithoutFalling()
+        {
+            var t = Ground(x => x < 3f ? 1.5f : 1.4f);
+            var b = new CatBody(t, 1.5f, 2f);
+            var m = new CatMotion();
+            bool left = false;
+            for (float s = 0f; s < 5f; s += Dt)
+            {
+                b.Step(t, Dt, 0.6f, 0f);
+                m.Advance(b, Dt);
+                left |= !b.Grounded || m.Clip != CatClip.Walk;
+            }
+            Assert.IsFalse(left);
+            Assert.AreEqual(1.4f, b.Y, 0.001f);
+            Assert.Greater(b.X, 3.5f);
+        }
+
+        // 跳び乗るとき、着く面より上へ行きすぎない
+        [Test]
+        public void JumpUpDoesNotOvershootFar()
+        {
+            var t = Ground(x => x < 3f ? 0.3f : 1.5f);
+            var b = new CatBody(t, 1f, 1f);
+            var up = Path(0.6f, 0.2f);      // 元の動きは 0.2m の段。1.2m の塀に引き伸ばして使う
+            float highest = 0f;
+            for (float s = 0f; s < 6f; s += Dt)
+            {
+                CatPilot.Act(t, b, up, up);
+                b.Step(t, Dt, 0.6f, 0f);
+                highest = System.Math.Max(highest, b.Y);
+            }
+            Assert.AreEqual(1.5f, b.Y, 0.001f);
+            Assert.LessOrEqual(highest, 1.5f + CatBody.MaxOvershoot + 0.001f);
+        }
+
+        // 追いつこうとして速さが境目を行き来しても、歩きと走りが細かく入れ替わらない
+        [Test]
+        public void GaitDoesNotFlicker()
+        {
+            var t = Ground(x => 1f);
+            var b = new CatBody(t, 1f, 2f);
+            var m = new CatMotion();
+            int changes = 0;
+            CatClip last = m.Clip;
+            for (float s = 0f; s < 4f; s += Dt)
+            {
+                float speed = 0.95f + 0.1f * (float)System.Math.Sin(s * 40.0);     // 境目のまわりで細かく揺れる速さ
+                b.Step(t, Dt, speed, 0f);
+                m.Advance(b, Dt);
+                if (m.Clip != last) { changes++; last = m.Clip; }
+            }
+            Assert.LessOrEqual(changes, 1);
+        }
+
         // 足場の端では、歩いたまま落ちずに、降りる動きで下の面へ着く。自分で降りたので、落ちた扱いにならない
         [Test]
         public void PilotClimbsDownAtAnEdge()

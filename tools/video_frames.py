@@ -15,6 +15,8 @@
         少しずつ寄っていくことがある（跳び乗る動画で約1.4倍、降りる動画で約1.65倍）。体の面積の平方根がコマに対して
         まっすぐ増えるとみなして、その分だけ各コマを縮め、通り道も画面の真ん中を中心に縮める
         --match <動きの名前> は、最初の数コマの体の面積が、その動き（歩きなど）と同じ実寸になるように倍率を決める
+        --rootloop は、カメラを固定して画面を横切らせた歩きから、1周ぶんのコマを自動で選ぶ（体が画面の端に掛からない
+        範囲で、大きさと重心をそろえた姿勢が元に戻るまで）。--steady --rootmotion と一緒に使う
         --rootmotion は、カメラを固定して画面を横切らせた歩き用。足の動きでなく、体が実際に進んだ速さ（重心の横の動き）を
         ground_px_per_frame にする。その場で歩かせた動画より、歩幅が実物に近い（0.37m。その場歩きは 0.26〜0.29m）
 
@@ -66,6 +68,34 @@ def main() -> None:
     if "--range" in sys.argv:
         a, b = (int(v) for v in sys.argv[sys.argv.index("--range") + 1].split(","))
         write(out_name, frames[a:b])
+        return
+
+    if "--rootloop" in sys.argv:
+        h, w = frames[0].shape[:2]
+        inside = []
+        for i, f in enumerate(frames):
+            ys, xs = np.nonzero(f[..., 3] > 128)
+            if len(xs) and xs.min() > 4 and xs.max() < w - 5 and i >= int(fps * 0.4):
+                inside.append(i)
+        size = np.sqrt([float((frames[i][..., 3] > 128).sum()) for i in inside])
+        zoom = size[0] / np.polyval(np.polyfit(np.arange(len(size)), size, 1), np.arange(len(size)))
+        small = []
+        for z, i in zip(zoom, inside):
+            ys, xs = np.nonzero(frames[i][..., 3] > 128)
+            m = np.float32([[z, 0, w / 2 - z * xs.mean()], [0, z, h / 2 - z * ys.mean()]])
+            a = cv2.warpAffine(frames[i], m, (w, h))[..., 3]
+            half = int(size[0] * 1.2)
+            small.append(cv2.resize(a[h // 2 - half:h // 2 + half, w // 2 - half * 2:w // 2 + half * 2], (120, 60)).astype(np.float32))
+        small = np.stack(small)
+        best = (1e9, 0)
+        for period in range(int(fps * 0.7), min(len(small) - 4, int(fps * 1.8))):
+            d = float(np.mean([np.abs(small[k] - small[k + period]).mean() for k in range(0, len(small) - period)]))
+            if d < best[0]:
+                best = (d, period)
+        period = best[1]
+        a = inside[0]
+        print(f"1周: {a} 〜 {a + period}（{period} コマ、{period / fps:.2f} 秒）")
+        write(out_name, [frames[i] for i in inside[:period]])
         return
 
     small = np.stack([cv2.resize(f, (160, 90), interpolation=cv2.INTER_AREA).astype(np.float32) for f in frames])
@@ -170,6 +200,9 @@ def write(name: str, loop: list) -> None:
         meta["mpp_scale"] = float(ref_scale * np.sqrt(ref_area / own_area))
         print(f"倍率: 1画素を基準の {meta['mpp_scale']:.3f} 倍の長さとする（{ref.name} の体の大きさに合わせた）")
     if path:
+        # 各コマで、いちばん下の足が重心から何画素下にあるか。動きの始めと終わり（足が着いている間）は、重心でなく
+        # この足の高さを地面に合わせる。重心で合わせると、しゃがんだ姿勢では足が地面にめり込む
+        path["foot_px"] = [float(np.nonzero(f[..., 3] > 128)[0].max() - centre_y) for f in loop]
         meta.update(path)
     (out / "meta.json").write_text(json.dumps(meta), encoding="utf-8")
     if speed:

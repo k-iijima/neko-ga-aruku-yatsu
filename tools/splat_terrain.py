@@ -27,7 +27,7 @@ WALL_FRONT, WALL_BACK = 0.10, 0.16
 # 上端の高さだけは、手前のふち（奥へ EDGE_BACK まで）の粒で決め直す。画面に見える塀の上端は手前のふちで、
 # すぐ裏の植え込みや奥のふちの粒まで数えると、上端が見た目より数cm高く出て、ネコが浮いて見える
 EDGE_BACK = 0.05
-LEVEL = 0.10            # 上端のへこみのうち、粒のむらとみなして埋める深さ（m）
+LEVEL = 0.16            # 上端のでこぼこのうち、粒のむらとみなしてならす深さ（m）。ブロック1段（0.2m）より小さくする
 TALL = 0.12             # 塀のふつうの高さより、これ以上高い物は足場にしない（m）
 
 
@@ -112,10 +112,11 @@ def main() -> None:
     front_row = np.where(front.any(0), rows - np.argmax(front[::-1], axis=0), 0)
     for c in np.flatnonzero((front_row < top_row) & ((top_row - front_row) * cell < LEVEL)):
         solid[front_row[c]:, c] = 0
-    # 塀の上端は本来まっすぐ。粒のむらで数cm上下するので、上端の高さを横 1m の中央値でならす。
+    # 塀の上端は本来まっすぐ。粒のむらで数cm上下するので、上端の高さを横 1.6m の中央値でならす。
+    # 葉がかぶさる所は、葉の粒を外したぶん上端が欠けて、10cm ほど低く出ることがある。
     # 中央値なので、一段低い塀や通路のような段差はそのまま残り、高いほうへも低いほうへも偏らない
     top_row = np.where(solid.any(0), rows - np.argmax(solid[::-1], axis=0), 0)
-    wide = int(round(1.0 / cell)) | 1
+    wide = int(round(1.6 / cell)) | 1
     pad = np.pad(top_row, wide // 2, mode="edge")
     level = np.median(np.lib.stride_tricks.sliding_window_view(pad, wide), axis=1).astype(int)
     for c in np.flatnonzero((level != top_row) & (np.abs(level - top_row) * cell < LEVEL)):

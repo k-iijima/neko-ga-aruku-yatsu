@@ -323,7 +323,7 @@ namespace Window.EditorTools
         [Serializable] class ClipMeta
         {
             public float cx, cy, fps, ground_px_per_frame, mpp_scale = 1f, dx_px, dy_px, duration;
-            public float[] path_u, path_v;
+            public float[] path_u, path_v, foot_px;
         }
         [Serializable] class Lane
         {
@@ -403,7 +403,9 @@ namespace Window.EditorTools
                 {
                     float t = (i + k / (float)Sub) / fps, dt = 1f / (fps * Sub);
                     float want = camStart.x + speed * t + catOffset;
-                    float target = speed + Mathf.Clamp((want - body.X) * 1.5f, -speed * 0.6f, speed * 1.5f);
+                    // 遅れを取り戻す速さは、歩きのまま出せる範囲に抑える。今の走りの絵は全力の走りで、少し急ぐだけの速さには合わない
+                    float target = Mathf.Min(speed + Mathf.Clamp((want - body.X) * 1.5f, -speed * 0.6f, speed * 1.5f),
+                        Mathf.Max(speed, CatMotion.RunAbove - 0.05f));
                     CatPilot.Act(terrain, body, upPath, downPath);
                     body.Step(terrain, dt, target * motion.SpeedScale, 0f);
                     motion.Advance(body, dt);
@@ -426,6 +428,13 @@ namespace Window.EditorTools
                 float w = tex.width * cm, h = tex.height * cm;
                 float left = body.X - clip.Cx * cm;
                 float bottom = air ? body.Y + centreHeight - clip.Cy * cm : body.Y;
+                if (path && clip.Meta.foot_px != null && clip.Meta.foot_px.Length == n)
+                {
+                    // 動きの始めと終わりは足が着いている。その間は、重心でなく、いちばん下の足を面の高さに合わせる
+                    float planted = Mathf.Max(1f - Mathf.InverseLerp(0.2f, 0.3f, motion.Time), Mathf.InverseLerp(0.85f, 0.95f, motion.Time));
+                    float onFeet = body.Y + clip.Meta.foot_px[frame] * cm - clip.Cy * cm;
+                    bottom = Mathf.Lerp(bottom, onFeet, planted);
+                }
                 float lineZ = lane.At(body.X);
                 if (follow >= 0f)
                 {
