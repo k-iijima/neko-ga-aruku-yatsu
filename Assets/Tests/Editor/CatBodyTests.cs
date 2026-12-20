@@ -393,6 +393,33 @@ namespace Window.Tests
             Assert.AreEqual(0.25f, m.WalkPhase, 0.02f);
         }
 
+        // 跳び越す動きがあれば、切れ目はその動きで越える。高さは、始点と終点を結ぶ線からの高さで決まる
+        [Test]
+        public void PilotCrossesAGapWithTheLeapManeuver()
+        {
+            var t = Ground(x => x < 3f || x > 3.6f ? 1.5f : 0.3f);
+            var b = new CatBody(t, 1.5f, 2f);
+            var over = Path(0.8f, 0f);
+            for (int i = 0; i < over.V.Length; i++) over.V[i] = over.U[i];
+            over.Lift = new float[over.U.Length];
+            for (int i = 0; i < over.Lift.Length; i++) over.Lift[i] = 0.2f * (float)System.Math.Sin(over.U[i] * System.Math.PI);
+            bool used = false;
+            float highest = 0f, lowest = 9f;
+            for (float s = 0f; s < 8f; s += Dt)
+            {
+                CatPilot.Act(t, b, Path(0.6f, 0.5f), Path(0.7f, -0.5f), true, true, 1, over);
+                used |= b.Maneuver == CatManeuver.JumpOver;
+                b.Step(t, Dt, 0.6f, 0f);
+                highest = System.Math.Max(highest, b.Y);
+                lowest = System.Math.Min(lowest, b.Y);
+            }
+            Assert.IsTrue(used);
+            Assert.AreEqual(1.7f, highest, 0.02f);
+            Assert.Greater(lowest, 1.49f);
+            Assert.AreEqual(1.5f, b.Y, 0.001f);
+            Assert.Greater(b.X, 4f);
+        }
+
         // 狭い切れ目は、降りずに跳び越す
         [Test]
         public void PilotLeapsOverANarrowGap()

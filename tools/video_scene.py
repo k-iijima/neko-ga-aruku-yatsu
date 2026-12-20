@@ -57,7 +57,13 @@ def main() -> None:
     reader = pycolmap.ImageReaderOptions()
     reader.camera_model = "SIMPLE_PINHOLE"
     reader.camera_params = f"{f},{w / 2},{h / 2}"
-    pycolmap.extract_features(db, images, camera_mode=pycolmap.CameraMode.SINGLE, reader_options=reader)
+    # 4K のコマをそのまま全スレッドで読むと、メモリが足りずに落ちる。目印を探すのは長辺 2400 画素までにし、
+    # 同時に動かす数も抑える（カメラの位置を求めるには十分。学習には元の解像度のコマを使う）
+    extraction = pycolmap.FeatureExtractionOptions()
+    extraction.max_image_size = 2400
+    extraction.num_threads = 4
+    pycolmap.extract_features(db, images, camera_mode=pycolmap.CameraMode.SINGLE, reader_options=reader,
+                              extraction_options=extraction)
     pairing = pycolmap.SequentialPairingOptions()
     pairing.overlap = 12
     pycolmap.match_sequential(db, pairing_options=pairing)

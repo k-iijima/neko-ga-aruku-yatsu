@@ -22,7 +22,7 @@ from cat_light import relight
 ROOT = Path(__file__).resolve().parent.parent
 BASE_MPP = 0.00065
 TARGET_MPP = 0.0011      # 塀まで約3m、横の画角40度、幅1920画素で、1画素は約1.15mm
-NAMES = ("walk", "run", "air", "fall", "land", "squeeze", "jumpup", "jumpdown", "turn", "idle")
+NAMES = ("walk", "run", "air", "fall", "land", "squeeze", "jumpup", "jumpdown", "turn", "idle", "jumpover")
 LENGTHS = ("cx", "cy", "ground_px_per_frame", "dx_px", "dy_px", "air_accel_px")
 
 
@@ -51,8 +51,9 @@ def main() -> None:
         for key in LENGTHS:
             if key in meta:
                 meta[key] *= k
-        if "foot_px" in meta:
-            meta["foot_px"] = [v * k for v in meta["foot_px"]]
+        for key in ("foot_px", "lift_px"):
+            if key in meta:
+                meta[key] = [v * k for v in meta[key]]
         meta["mpp_scale"] = meta.get("mpp_scale", 1.0) / k
         (dst / "meta.json").write_text(json.dumps(meta), encoding="utf-8")
         print(f"{name:9s} {len(files):3d} 枚  {k:.2f} 倍  {img.shape[1]}x{img.shape[0]}")

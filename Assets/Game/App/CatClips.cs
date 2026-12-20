@@ -11,7 +11,7 @@ namespace Window.App
     {
         public float cx, cy, fps = 24f, ground_px_per_frame, mpp_scale = 1f, dx_px, dy_px, duration, air_accel_px;
         public float air_from = 0.25f, air_to = 0.9f, enter_phase, exit_phase;
-        public float[] path_u, path_v, foot_px;
+        public float[] path_u, path_v, foot_px, lift_px;
     }
 
     /// <summary>ネコの動き1つぶんの連番と、その置き方。</summary>
@@ -29,14 +29,22 @@ namespace Window.App
         /// </summary>
         public float Fps => Meta.fps > 0f ? Meta.fps : 24f;
 
-        /// <summary>体の通り道（跳び乗る、降りる）。</summary>
+        float[] Lift(float mpp)
+        {
+            if (Meta.lift_px == null || Meta.lift_px.Length < 2) return null;
+            var lift = new float[Meta.lift_px.Length];
+            for (int i = 0; i < lift.Length; i++) lift[i] = Meta.lift_px[i] * mpp;
+            return lift;
+        }
+
+        /// <summary>体の通り道（跳び乗る、降りる、跳び越す）。</summary>
         public CatPath Path(float baseMpp)
         {
             float mpp = Mpp(baseMpp);
             return new CatPath
             {
                 Duration = Meta.duration, NaturalDx = Meta.dx_px * mpp, NaturalDy = Meta.dy_px * mpp, AirAccel = Meta.air_accel_px * mpp, AirFrom = Meta.air_from, AirTo = Meta.air_to,
-                U = Meta.path_u, V = Meta.path_v,
+                U = Meta.path_u, V = Meta.path_v, Lift = Lift(mpp),
             };
         }
     }
@@ -48,7 +56,7 @@ namespace Window.App
         {
             (CatClip.Walk, "walk"), (CatClip.Run, "run"), (CatClip.Air, "air"), (CatClip.Fall, "fall"),
             (CatClip.Land, "land"), (CatClip.Squeeze, "squeeze"), (CatClip.JumpUp, "jumpup"), (CatClip.JumpDown, "jumpdown"),
-            (CatClip.Turn, "turn"), (CatClip.Idle, "idle"),
+            (CatClip.Turn, "turn"), (CatClip.Idle, "idle"), (CatClip.JumpOver, "jumpover"),
         };
 
         readonly Dictionary<CatClip, CatClipData> _clips = new Dictionary<CatClip, CatClipData>();

@@ -2,7 +2,7 @@ using System;
 
 namespace Window.Core
 {
-    public enum CatClip { Walk, Run, Air, Fall, Land, Squeeze, JumpUp, JumpDown, Turn, Idle }
+    public enum CatClip { Walk, Run, Air, Fall, Land, Squeeze, JumpUp, JumpDown, Turn, Idle, JumpOver }
 
     /// <summary>体の状態から、どの動きの何秒目を見せるかを決める。</summary>
     public sealed class CatMotion
@@ -28,7 +28,7 @@ namespace Window.Core
         /// ほかの動きから歩きに戻るとき、歩きの1周のどこから始めるか（0〜1。動きごと）。その動きの最後の姿勢に、
         /// いちばん近い歩きの姿勢から続ける。決まった所から始めると、脚の位置が合わずに絵が跳ぶ。
         /// </summary>
-        public readonly float[] WalkEntry = new float[10];
+        public readonly float[] WalkEntry = new float[11];
         /// <summary>歩きの1周の中の、今の位置（0〜1）。</summary>
         public float WalkPhase => WalkLoopSeconds > 0f ? Time / WalkLoopSeconds % 1f : 0f;
         /// <summary>向いている向き。右が 1、左が -1。止まっている間は、最後に動いた向きのまま。</summary>
@@ -90,7 +90,8 @@ namespace Window.Core
             else if (body.Maneuver != CatManeuver.None)
             {
                 _turn = 0f;
-                next = body.Maneuver == CatManeuver.JumpUp ? CatClip.JumpUp : CatClip.JumpDown;
+                next = body.Maneuver == CatManeuver.JumpUp ? CatClip.JumpUp
+                    : body.Maneuver == CatManeuver.JumpOver ? CatClip.JumpOver : CatClip.JumpDown;
             }
             else if (_land > 0f && body.Grounded)
             {
@@ -144,6 +145,7 @@ namespace Window.Core
                     break;
                 case CatClip.JumpUp:
                 case CatClip.JumpDown:
+                case CatClip.JumpOver:
                     Time = Math.Min(1f, body.ManeuverProgress);
                     break;
                 case CatClip.Walk:
@@ -180,7 +182,9 @@ namespace Window.Core
         /// 姿勢が合っていない間は、まだ歩ける余地があれば、始めずに歩き続ける（合う瞬間を待つ）。
         /// 着地点は、元の動きで体が進む距離だけ先にする。それでは足りないときだけ、遠くへ伸ばす。
         /// </remarks>
-        public static bool Act(TerrainGrid terrain, CatBody body, CatPath up, CatPath down, bool upReady, bool downReady, int side = 1)
+        /// <param name="over">同じ高さの足場へ跳び越す動き。null なら、放物線で跳ぶ（絵は跳躍のくり返し）。</param>
+        public static bool Act(TerrainGrid terrain, CatBody body, CatPath up, CatPath down, bool upReady, bool downReady, int side = 1,
+            CatPath over = null, bool overReady = true)
         {
             if (!body.Grounded || body.Maneuver != CatManeuver.None) return false;
             float half = CatBody.Width * 0.5f;
@@ -219,6 +223,12 @@ namespace Window.Core
             {
                 float far = terrain.GroundBelow(edge + side * d, body.Y + 0.3f);
                 if (Math.Abs(far - body.Y) > CatBody.StepUp) continue;
+                if (over != null)
+                {
+                    if (!overReady && ahead > -0.05f + Scan * 1.5f) return false;
+                    float overX = body.X + side * Math.Max(toEdge + d + half + 0.06f, over.NaturalDx);
+                    return body.Begin(CatManeuver.JumpOver, over, overX, terrain.GroundBelow(overX, body.Y + 0.3f));
+                }
                 const float vy = 2.6f;
                 float air = 2f * vy / CatBody.Gravity;
                 return body.Leap(side * (toEdge + d + half + 0.1f) / air, vy);

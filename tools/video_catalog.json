@@ -159,5 +159,16 @@
     "resolution": "4k",
     "prompt": "The camera slides sideways to the right at a perfectly constant, slow speed, exactly like filming out of the side window of a car creeping straight along this narrow lane at walking pace. The camera never rotates, never tilts, never zooms and never moves forward or back: it only slides to the right, always pointing exactly sideways and perfectly level, so the top of the wall stays a horizontal line at the same height in the frame. The scenery passes from right to left with natural, physically correct parallax: the asphalt, white line and gutter at the bottom pass fastest, the grey concrete block wall keeps running continuously and stays the same distance from the camera, and the houses, garden trees and utility poles behind it pass more slowly. Along the way the wall changes a little, as real walls do: one stretch is one block lower, there is one narrow gap between two wall sections just wide enough for a cat, and then the wall continues. New houses, trees and poles keep appearing from the right. Everything in the scene is completely static: nothing moves except the camera, no wind. Clear midday sunlight stays constant. No people, no cars, no bicycles, no animals, no text, no cuts. Sharp, steady, no motion blur, no camera shake. No sound needed.",
     "aspect": "9:16"
+  },
+  "cat_5_leap": {
+    "reference": "tools/refs/cat_5_stand.png",
+    "duration": "5s",
+    "resolution": "720p",
+    "scale": 0.2,
+    "place": [
+      0.14,
+      0.55
+    ],
+    "prompt": "A flat side-scrolling view, like an orthographic profile shot taken with a very long telephoto lens from far away. The cat walks to the right along the top of an invisible wall. After two calm steps it reaches the end of the wall, where there is a gap about as wide as two cat body-lengths, and on the far side an invisible wall top at exactly the same height. The cat stops at the edge, looks across, gathers its hind legs under its body, and leaps across the gap in one clean, low, flat jump: hind legs push off, the body stretches out long and level with the front paws reaching forward, the front paws land first on the far side, the hind paws land where the front paws were, and without stopping it straightens up and walks on to the right for two calm steps. Everything happens at the same height: the cat lands at exactly the same level it jumped from. The cat moves exactly parallel to the picture plane, never comes closer to the camera or moves away, and its size in the frame is exactly the same in the last frame as in the first frame. The walls are exactly the same pure green as the background, so they are completely invisible: draw no wall, no edge, no gap, no floor, no line and no shadow. The camera is completely fixed for the whole video: it does not follow the cat, does not pan, tilt, zoom or dolly. The cat is seen exactly from the side, facing right. Photorealistic real orange tabby cat, exactly the same cat as in the image, natural anatomy, weight and timing of a real cat, real fur that moves and ripples with the motion, whiskers and tail reacting naturally. The background stays a perfectly flat, uniform pure green screen for the whole video: no objects, no scenery, no text. Bright even daylight, sharp, no motion blur, no cuts. No sound needed."
   }
 }

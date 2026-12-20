@@ -2,7 +2,7 @@ using System;
 
 namespace Window.Core
 {
-    public enum CatManeuver { None, JumpUp, JumpDown }
+    public enum CatManeuver { None, JumpUp, JumpDown, JumpOver }
 
     /// <summary>
     /// 決まった動き（高い所へ跳び乗る、低い所へ降りる）のあいだに体が通る道。実物の動きの動画から取る。
@@ -25,6 +25,19 @@ namespace Window.Core
         public float AirFrom, AirTo = 1f;
         /// <summary>時間を等分した各点での、横と縦の進み具合。</summary>
         public float[] U, V;
+        /// <summary>
+        /// 始点と終点を結ぶ線から、体がどれだけ上にあるか（m）。同じ高さへ跳び越す動きで使う。始点と終点の高さの差が
+        /// ほとんどないので、高さを差の割合（V）では表せない。null なら使わない。
+        /// </summary>
+        public float[] Lift;
+
+        public float LiftAt(float progress)
+        {
+            if (Lift == null || Lift.Length < 2) return 0f;
+            float f = Math.Max(0f, Math.Min(1f, progress)) * (Lift.Length - 1);
+            int i = Math.Min(Lift.Length - 2, (int)f);
+            return Lift[i] + (Lift[i + 1] - Lift[i]) * (f - i);
+        }
 
         public void Sample(float progress, out float u, out float v)
         {
@@ -118,7 +131,7 @@ namespace Window.Core
             // 空中で体が上下する幅が、元の動きの何倍になるか。山なりに跳ぶ動きは、いちばん高い所までの高さで比べる
             float reach = Math.Abs(toY - Y) * (1f + (peak - 1f) * _overshoot);
             float natural = Math.Abs(path.NaturalDy) * peak;
-            float ratio = natural > 0.01f ? reach / natural : 1f;
+            float ratio = natural > 0.01f && path.Lift == null ? reach / natural : 1f;
             // 加速度が分からない動きは、元の長さのまま使い、高いときだけ少し延ばす
             float scale = path.AirAccel > 0f
                 ? Math.Max(MinPathScale, Math.Min(MaxPathScale, (float)Math.Sqrt(ratio * path.AirAccel / Gravity)))
@@ -163,7 +176,8 @@ namespace Window.Core
                 // 横は、足が着いている間は元の動きのとおりに進め、元の動きより遠くへ行く分は、空中にいる間に足す
                 float extra = Math.Abs(_toX - _fromX) - _path.NaturalDx;
                 float inAir = _airU1 - _airU0 > 1e-4f ? Math.Max(0f, Math.Min(1f, (u - _airU0) / (_airU1 - _airU0))) : u;
-                float nx = _fromX + _side * (_path.NaturalDx * u + extra * inAir), ny = _fromY + (_toY - _fromY) * v;
+                float nx = _fromX + _side * (_path.NaturalDx * u + extra * inAir);
+                float ny = _fromY + (_toY - _fromY) * v + _path.LiftAt(ManeuverProgress);
                 Vx = (nx - X) / dt;
                 Vy = (ny - Y) / dt;
                 X = nx;

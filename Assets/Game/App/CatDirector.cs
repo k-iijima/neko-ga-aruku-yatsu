@@ -51,7 +51,7 @@ namespace Window.App
         readonly LaneData _lane;
         readonly CatClips _clips;
         readonly Settings _s;
-        readonly CatPath _up, _down;
+        readonly CatPath _up, _down, _over;
         readonly float _centreHeight;
         float _leftover, _centreUp, _centreX, _shiftVelocity, _shiftVelocityX, _followX = -1f, _cameraX, _look = 1f, _standPhase;
         const float StandSlack = 0.04f;               // 足がそろったとみなす幅（歩きの1周を 1 として）
@@ -71,6 +71,7 @@ namespace Window.App
             _s = settings;
             _up = clips[CatClip.JumpUp].Path(settings.Mpp);
             _down = clips[CatClip.JumpDown].Path(settings.Mpp);
+            _over = clips[CatClip.JumpOver].Path(settings.Mpp);
             // 歩くときの重心の高さ。空中の動きは、重心がこの高さに来るように置く
             _centreHeight = clips[CatClip.Walk].Meta.cy * clips[CatClip.Walk].Mpp(settings.Mpp);
             Body = new CatBody(terrain, settings.Start.x + settings.CatOffset, settings.Start.y + 3f);
@@ -119,7 +120,7 @@ namespace Window.App
                 if (Motion.Turning) acting = false;
                 // 止まるときは、片足を上げたまま固まらないように、足がそろう所まで歩いてから止まる（半周、約15cm 以内）
                 if (side == 0 && Motion.Clip == CatClip.Walk && Body.Grounded && !Body.Blocked && !Standing()) side = Motion.Facing;
-                if (_s.Autopilot && acting) CatPilot.Act(_terrain, Body, _up, _down, Ready(CatClip.JumpUp), Ready(CatClip.JumpDown), side);
+                if (_s.Autopilot && acting) CatPilot.Act(_terrain, Body, _up, _down, Ready(CatClip.JumpUp), Ready(CatClip.JumpDown), side, _over, Ready(CatClip.JumpOver));
                 Body.Step(_terrain, Step, side * _s.Speed * Motion.SpeedScale, 0f);
                 Motion.Advance(Body, Step);
 
@@ -181,7 +182,7 @@ namespace Window.App
         public void Sprites(List<SplatSprite> sprites, float eyeHeight)
         {
             var clip = _clips[Motion.Clip];
-            bool path = Motion.Clip == CatClip.JumpUp || Motion.Clip == CatClip.JumpDown;
+            bool path = Motion.Clip == CatClip.JumpUp || Motion.Clip == CatClip.JumpDown || Motion.Clip == CatClip.JumpOver;
             bool once = Motion.Clip == CatClip.Air || Motion.Clip == CatClip.Land || Motion.Clip == CatClip.Turn || path;
             float cm = clip.Mpp(_s.Mpp);
             int n = clip.Frames.Count;

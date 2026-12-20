@@ -23,6 +23,7 @@
         --height は、--ends の大きさの直しを、立った高さの増え方に沿って行う（振り向く動き用）
         --still は、その場から動かない動き用。コマごとの位置合わせをしない
         --loopseam N は、--range の動きをくり返せるように、終わりの N コマを範囲の手前のコマへ寄せる
+        --level は、同じ高さへ跳び越す動き用。体の高さを、始点と終点を結ぶ線からの高さ（lift_px）で書く
         --forward は、--feet の通り道で、体が後ろへ戻らないようにする
         --pace 4-36:4 は、その範囲のコマを4つに1つだけ使う（構える前の、立って見ている間を早送りにする）
         --ends は、--steady の大きさの直しを、始めと終わりの数コマの大きさを結ぶ線で行う（どちらも立った姿勢のとき）
@@ -212,6 +213,12 @@ def write(name: str, loop: list, numbers: list = None) -> None:
         path = {"air_accel_px": max(0.0, air), "path_u": [round(float(v), 4) for v in (cs[:, 0] - start[0]) / (end[0] - start[0])],
                 "path_v": [round(float(v), 4) for v in (cs[:, 1] - start[1]) / (end[1] - start[1])],
                 "dx_px": float(end[0] - start[0]), "dy_px": float(start[1] - end[1]), "duration": len(loop) / 24.0}
+        if "--level" in sys.argv:
+            # 同じ高さへ跳び越す動き。始点と終点の高さがほぼ同じで、高さを差の割合では表せない。高さの割合は横の進みと
+            # 同じにし、始点と終点を結ぶ線から体がどれだけ上にあるかを、別に画素で書く
+            along = (cs[:, 0] - start[0]) / (end[0] - start[0])
+            path["path_v"] = [round(float(v), 4) for v in along]
+            path["lift_px"] = [round(float(v), 2) for v in (start[1] + (end[1] - start[1]) * along) - cs[:, 1]]
         path_points = cs
         print(f"通り道: 横 {path['dx_px']:.0f} 画素、縦 {path['dy_px']:.0f} 画素（上が正）、{path['duration']:.2f} 秒、空中の加速度 {path['air_accel_px']:.0f} 画素/秒/秒")
     both, only_x = "--center" in sys.argv, "--centerx" in sys.argv
@@ -242,7 +249,12 @@ def write(name: str, loop: list, numbers: list = None) -> None:
         back = next((i for i in range(len(foot) - 1, -1, -1) if abs(foot[i] - np.median(foot[-3:])) > near), 0)
         if planted is not None:
             off = np.nonzero(~planted)[0]
+            by_height = left
             left, back = (int(off[0]), int(off[-1])) if len(off) else (len(foot) - 1, 0)
+            if left <= 1:
+                # 始めで止まっている足が見つからなかった（歩み寄りを間引くと、足が1コマごとに入れ替わる）。
+                # いちばん下の足の高さが、始めの面から離れた所を踏み切りとする
+                left = by_height
             if back >= len(foot) - 2:
                 # 終わりで足が見つからなかった（足踏みなどで、止まっている足がない）。重心の高さが落ち着いた所を着地とする
                 height = path_points[:, 1]
