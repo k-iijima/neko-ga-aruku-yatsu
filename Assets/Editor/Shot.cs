@@ -37,7 +37,7 @@ namespace Window.EditorTools
     ///                          車（カメラ）は -kmh で進み、ネコは -ninja の x のずれの位置を保とうとして追いかける
     ///   -moves "0:1,6:0,8:-1"    -phys で、その秒から進む向きを変える（右 1、左 -1、止まる 0）。なければ右へ歩き続ける
     ///   -visitor "フォルダ,屋根x,着地x,きっかけx"   -phys で、奥の屋根から別のネコを跳び乗らせる（試作）
-    ///   -hiss 3                  -phys で、その秒に威嚇させる
+    ///   -hiss 3                  -phys で、その秒に声を出させる
     ///   -wires 1                 -phys で、描き足す電線を描く
     ///   -grain 0.5               -phys で、塀の肌の模様を重ねる（値は強さ）
     ///   -follow 0.4              写す範囲を、ネコの上下に合わせてずらす。値は、ネコの体の中心を置く画面の高さ（下から 0〜1）。
@@ -359,14 +359,14 @@ namespace Window.EditorTools
             // -wires 1 は、描き足す電線（Assets/DevData/名前.wires.json、tools/splat_wires.py）を描く
             WireSet wires = Arg("-wires") != null && File.Exists($"Assets/DevData/{name}.wires.json")
                 ? new WireSet(JsonUtility.FromJson<WireData>(File.ReadAllText($"Assets/DevData/{name}.wires.json"))) : null;
-            float hissAt = Num(Arg("-hiss") ?? "-1");      // -hiss 3 は、その秒に威嚇させる
+            float hissAt = Num(Arg("-hiss") ?? "-1");      // -hiss 3 は、その秒に声を出させる（ふだんは鳴く。別のネコが近ければ威嚇）
             var sprites = new List<SplatSprite>();
             for (int i = 0; i < frames; i++)
             {
                 foreach (var (time, side) in moves) if (i / fps >= time) director.Move = side;
                 if (hissAt >= 0f && i / fps >= hissAt)
                 {
-                    director.Hiss();
+                    director.Call();
                     hissAt = -1f;
                 }
                 director.Advance(1f / fps);

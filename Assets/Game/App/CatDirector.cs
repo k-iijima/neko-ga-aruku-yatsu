@@ -59,6 +59,8 @@ namespace Window.App
         const float StandSlack = 0.04f;               // 足がそろったとみなす幅（歩きの1周を 1 として）
         const float CameraLag = 0.25f, LookLag = 0.6f;
         bool _viewStarted, _wantHiss;
+        CatClip _wantCall = CatClip.Meow;
+        const float RivalRange = 2.5f;               // 別のネコがこの距離より近ければ、鳴かずに威嚇する（m）
         CatClip _last = CatClip.Walk, _shown = CatClip.Walk;
         Texture2D _blob, _shownTex, _fadeTex;
         Vector2 _shownOffset, _shownSize, _shownAt, _fadeOffset, _fadeSize, _fadeAt;
@@ -91,14 +93,20 @@ namespace Window.App
         }
 
         /// <summary>
-        /// 人の入力で威嚇する。受け付けたら true。歩いている途中なら、足がそろう所まで歩いてから始める。
-        /// 空中と、跳び乗る・降りる・振り向くの最中は受け付けない。
+        /// 人の入力で声を出す。受け付けたら true。ふだんは鳴き、別のネコが近くにいるときは威嚇する。
+        /// 歩いている途中なら、足がそろう所まで歩いてから始める。空中と、跳び乗る・降りる・振り向くの最中は受け付けない。
         /// </summary>
-        public bool Hiss()
+        public bool Call() => Want(Visitor != null && Visitor.Near(Body.X, RivalRange) ? CatClip.Hiss : CatClip.Meow);
+
+        /// <summary>人の入力で威嚇する（相手がいなくても）。</summary>
+        public bool Hiss() => Want(CatClip.Hiss);
+
+        bool Want(CatClip call)
         {
-            if (!Body.Grounded || Body.Maneuver != CatManeuver.None || Motion.Turning || Motion.Hissing) return false;
+            if (!Body.Grounded || Body.Maneuver != CatManeuver.None || Motion.Turning || Motion.Calling) return false;
             if (Motion.Clip != CatClip.Walk && Motion.Clip != CatClip.Idle) return false;
             _wantHiss = true;
+            _wantCall = call;
             return true;
         }
 
@@ -123,14 +131,15 @@ namespace Window.App
                 bool acting = side != 0;
                 // 向きを変えるときは、その場で振り向いてから歩き出す。歩いている途中なら、足がそろう所まで歩いてから振り向く。
                 // 空中と、跳び乗る・降りるの最中は、向きを変えない
-                if (_wantHiss && !Motion.Hissing)
+                if (_wantHiss && !Motion.Calling)
                 {
                     bool can = Body.Grounded && Body.Maneuver == CatManeuver.None && !Motion.Turning
                         && (Motion.Clip == CatClip.Walk || Motion.Clip == CatClip.Idle);
                     if (!can) _wantHiss = false;
-                    else if (Motion.Clip == CatClip.Idle || Ready(CatClip.Hiss) || Body.Blocked || Mathf.Abs(Body.Vx) < 0.02f)
+                    else if (Motion.Clip == CatClip.Idle || Ready(_wantCall) || Body.Blocked || Mathf.Abs(Body.Vx) < 0.02f)
                     {
-                        Motion.BeginHiss();
+                        if (_wantCall == CatClip.Hiss) Motion.BeginHiss();
+                        else Motion.BeginMeow();
                         _wantHiss = false;
                     }
                     else
@@ -139,7 +148,7 @@ namespace Window.App
                         acting = false;
                     }
                 }
-                if (Motion.Hissing)
+                if (Motion.Calling)
                 {
                     side = 0;
                     acting = false;
@@ -219,7 +228,7 @@ namespace Window.App
         {
             var clip = _clips[Motion.Clip];
             bool path = Motion.Clip == CatClip.JumpUp || Motion.Clip == CatClip.JumpDown || Motion.Clip == CatClip.JumpOver;
-            bool once = Motion.Clip == CatClip.Air || Motion.Clip == CatClip.Land || Motion.Clip == CatClip.Turn || Motion.Clip == CatClip.Hiss || path;
+            bool once = Motion.Clip == CatClip.Air || Motion.Clip == CatClip.Land || Motion.Clip == CatClip.Turn || Motion.Clip == CatClip.Hiss || Motion.Clip == CatClip.Meow || path;
             float cm = clip.Mpp(_s.Mpp);
             int n = clip.Frames.Count;
             int frame = once ? Mathf.Min(n - 1, Mathf.RoundToInt(Motion.Time * (n - 1))) : Mathf.FloorToInt(Motion.Time * clip.Fps) % n;

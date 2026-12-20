@@ -42,9 +42,11 @@ namespace Window.App
         public bool autopilot = true;
 
         [Header("音")]
+        public AudioClip meowSound;
         public AudioClip hissSound;
         [Range(0f, 1f)] public float hissVolume = 0.8f;
         public float hissDelay = 0.1f;      // 威嚇を始めてから、口が開くまで（秒）。音はそこで鳴らす
+        public float meowDelay = 0.65f;     // 鳴き始めてから、口が開くまで（秒）
         public float edgeMargin = 1.5f;
 
         SplatCloud _cloud;
@@ -137,14 +139,15 @@ namespace Window.App
             ReadInput();
             _director.Advance(Mathf.Min(Time.deltaTime, 0.1f));
             // 威嚇が始まったら、口が開く頃に声を出す。絵だけ、音だけで伝えない
-            bool hissing = _director.Motion.Hissing;
-            if (hissing && !_wasHissing && hissSound != null)
+            bool calling = _director.Motion.Calling;
+            if (calling && !_wasHissing)
             {
-                _voice.clip = hissSound;
+                bool hiss = _director.Motion.Call == CatClip.Hiss;
+                _voice.clip = hiss ? hissSound : meowSound;
                 _voice.volume = hissVolume;
-                _voice.PlayDelayed(hissDelay);
+                if (_voice.clip != null) _voice.PlayDelayed(hiss ? hissDelay : meowDelay);
             }
-            _wasHissing = hissing;
+            _wasHissing = calling;
         }
 
         /// <summary>
@@ -157,14 +160,15 @@ namespace Window.App
             if (Input.GetKey(KeyCode.RightArrow) || Input.GetKey(KeyCode.D)) move = 1;
             else if (Input.GetKey(KeyCode.LeftArrow) || Input.GetKey(KeyCode.A)) move = -1;
             if (Input.GetKeyDown(KeyCode.Space) || Input.GetKeyDown(KeyCode.UpArrow)) _director.Jump();
-            if (Input.GetKeyDown(KeyCode.H) || Input.GetKeyDown(KeyCode.DownArrow)) _director.Hiss();
+            if (Input.GetKeyDown(KeyCode.M) || Input.GetKeyDown(KeyCode.DownArrow)) _director.Call();
+            if (Input.GetKeyDown(KeyCode.H)) _director.Hiss();
             if (Input.GetMouseButtonDown(0))
             {
                 _pressY = Input.mousePosition.y;
                 _flicked = false;
                 // 威嚇のボタンを押したら、その押し方では歩かない
                 _onButton = HissButton().Contains(new Vector2(Input.mousePosition.x, Screen.height - Input.mousePosition.y));
-                if (_onButton) _director.Hiss();
+                if (_onButton) _director.Call();
             }
             if (Input.GetMouseButton(0) && !_onButton)
             {
@@ -186,7 +190,7 @@ namespace Window.App
         }
 
         /// <summary>
-        /// 威嚇のボタン。画面に文字を出さない決まりなので、絵だけで示す（開いた口と、上下の牙）。
+        /// 声のボタン（ふだんは鳴き、別のネコが近いと威嚇する）。画面に文字を出さない決まりなので、絵だけで示す（開いた口）。
         /// 景色の邪魔にならないように、半透明にする。
         /// </summary>
         void OnGUI()
@@ -194,7 +198,7 @@ namespace Window.App
             if (!Application.isPlaying || _director == null) return;
             if (_hissIcon == null) _hissIcon = HissIcon(128);
             var old = GUI.color;
-            GUI.color = new Color(1f, 1f, 1f, _director.Motion.Hissing ? 0.9f : 0.55f);
+            GUI.color = new Color(1f, 1f, 1f, _director.Motion.Calling ? 0.9f : 0.55f);
             GUI.DrawTexture(HissButton(), _hissIcon);
             GUI.color = old;
         }
@@ -213,8 +217,9 @@ namespace Window.App
                     // 開いた口: 横長の楕円。その中に、上から2本、下から2本の牙
                     bool mouth = u * u / 0.36f + v * v / 0.16f < 1f;
                     float ax = Mathf.Abs(u);
-                    bool upper = mouth && v > 0.02f && Mathf.Abs(ax - 0.26f) < (0.34f - v) * 0.32f;
-                    bool lower = mouth && v < -0.02f && Mathf.Abs(ax - 0.14f) < (0.30f + v) * 0.30f;
+                    // 鳴いている口。牙は描かない（ふだんは鳴くボタンで、怖い絵にしない）。下に舌を入れる
+                    bool upper = false;
+                    bool lower = mouth && v < -0.08f && ax * ax / 0.10f + (v + 0.40f) * (v + 0.40f) / 0.09f < 1f;
                     float a = disc * 0.35f;
                     byte c = 255;
                     if (mouth && !upper && !lower) { a = disc * 0.85f; c = 40; }

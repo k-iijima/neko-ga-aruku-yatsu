@@ -87,6 +87,14 @@ namespace Window.App
             if (_startAt < 0f && catX >= _triggerX) _startAt = _time;
         }
 
+        /// <summary>塀の上に来ていて、x から range（m）以内にいるか。</summary>
+        public bool Near(float x, float range)
+        {
+            if (_startAt < 0f) return false;
+            float landed = _time - _startAt - (_dropLead + _fall + Pause);
+            return landed > 0f && Mathf.Abs(_wall.x - x) < range;
+        }
+
         public void Sprites(List<SplatSprite> sprites)
         {
             if (_startAt < 0f)

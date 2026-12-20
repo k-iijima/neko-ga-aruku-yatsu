@@ -2,7 +2,7 @@ using System;
 
 namespace Window.Core
 {
-    public enum CatClip { Walk, Run, Air, Fall, Land, Squeeze, JumpUp, JumpDown, Turn, Idle, JumpOver, Hiss }
+    public enum CatClip { Walk, Run, Air, Fall, Land, Squeeze, JumpUp, JumpDown, Turn, Idle, JumpOver, Hiss, Meow }
 
     /// <summary>体の状態から、どの動きの何秒目を見せるかを決める。</summary>
     public sealed class CatMotion
@@ -15,6 +15,7 @@ namespace Window.Core
         public const float FallAfter = 0.12f;        // 跳ばずに足場を失ってから、落下の動きに変えるまで（秒）
         public const float IdleAfter = 0.15f;        // 止まってから、止まっている間の動き（しっぽ、耳、呼吸）に変えるまで（秒）
         public const float HissSeconds = 1.8f;       // 威嚇（背を丸めてシャーと言う）にかかる秒数
+        public const float MeowSeconds = 1.7f;       // 鳴く（顔を上げて口を開ける）にかかる秒数
         public const float TurnSeconds = 0.7f;       // 振り向くのにかかる秒数。実物のネコが、その場で向きを変える速さ
 
         /// <summary>
@@ -29,7 +30,7 @@ namespace Window.Core
         /// ほかの動きから歩きに戻るとき、歩きの1周のどこから始めるか（0〜1。動きごと）。その動きの最後の姿勢に、
         /// いちばん近い歩きの姿勢から続ける。決まった所から始めると、脚の位置が合わずに絵が跳ぶ。
         /// </summary>
-        public readonly float[] WalkEntry = new float[12];
+        public readonly float[] WalkEntry = new float[13];
         /// <summary>歩きの1周の中の、今の位置（0〜1）。</summary>
         public float WalkPhase => WalkLoopSeconds > 0f ? Time / WalkLoopSeconds % 1f : 0f;
         /// <summary>向いている向き。右が 1、左が -1。止まっている間は、最後に動いた向きのまま。</summary>
@@ -52,23 +53,32 @@ namespace Window.Core
         /// </summary>
         public bool BeginTurn()
         {
-            if ((Clip != CatClip.Walk && Clip != CatClip.Idle) || Turning || Hissing) return false;
+            if ((Clip != CatClip.Walk && Clip != CatClip.Idle) || Turning || Calling) return false;
             _turn = TurnSeconds;
             return true;
         }
 
-        /// <summary>威嚇している最中か。その間は体を進めない。</summary>
-        public bool Hissing => _hiss > 0f;
+        /// <summary>声を出している最中か（鳴く、威嚇する）。その間は体を進めない。</summary>
+        public bool Calling => _hiss > 0f;
+        /// <summary>今、または最後に出した声の動き（Meow か Hiss）。</summary>
+        public CatClip Call { get; private set; } = CatClip.Meow;
+        public bool Hissing => Calling && Call == CatClip.Hiss;
 
         /// <summary>その場で威嚇を始める。歩きの絵のとき（止まっていても）だけ始められる。</summary>
-        public bool BeginHiss()
+        public bool BeginHiss() => BeginCall(CatClip.Hiss, HissSeconds);
+
+        /// <summary>その場で鳴き始める。</summary>
+        public bool BeginMeow() => BeginCall(CatClip.Meow, MeowSeconds);
+
+        bool BeginCall(CatClip call, float seconds)
         {
-            if ((Clip != CatClip.Walk && Clip != CatClip.Idle) || Turning || Hissing) return false;
-            _hiss = HissSeconds;
+            if ((Clip != CatClip.Walk && Clip != CatClip.Idle) || Turning || Calling) return false;
+            Call = call;
+            _hiss = _callSeconds = seconds;
             return true;
         }
 
-        float _land, _gaitHold, _turn, _still, _hiss;
+        float _land, _gaitHold, _turn, _still, _hiss, _callSeconds = 1f;
         bool _jumped;
         float _lastX = float.NaN;
 
@@ -101,9 +111,9 @@ namespace Window.Core
                     next = CatClip.Walk;
                 }
             }
-            else if (Hissing && body.Grounded && body.Maneuver == CatManeuver.None)
+            else if (Calling && body.Grounded && body.Maneuver == CatManeuver.None)
             {
-                next = CatClip.Hiss;
+                next = Call;
                 _hiss -= dt;
                 if (_hiss <= 0f)
                 {
@@ -169,7 +179,8 @@ namespace Window.Core
                     Time = 1f - _turn / TurnSeconds;
                     break;
                 case CatClip.Hiss:
-                    Time = 1f - _hiss / HissSeconds;
+                case CatClip.Meow:
+                    Time = 1f - _hiss / _callSeconds;
                     break;
                 case CatClip.JumpUp:
                 case CatClip.JumpDown:

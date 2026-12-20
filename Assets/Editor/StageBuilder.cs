@@ -47,6 +47,7 @@ namespace Window.EditorTools
                 cat.spriteShader = Shader.Find("Window/SplatSprite");
                 cat.presentShader = Shader.Find("Window/Present");
                 cat.blitShader = Shader.Find("Window/SplatBlit");
+                cat.meowSound = AssetDatabase.LoadAssetAtPath<AudioClip>("Assets/Art/Audio/cat_meow.ogg");
                 cat.hissSound = AssetDatabase.LoadAssetAtPath<AudioClip>("Assets/Art/Audio/cat_hiss.ogg");
                 cat.sceneScale = Num(Arg("-scale") ?? "0.5");
                 cat.startX = Num(Arg("-startX") ?? "0");

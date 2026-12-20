@@ -79,5 +79,85 @@
     "kind": "sfx",
     "seconds": 1.5,
     "prompt": "A single real domestic cat hiss, close microphone: one sharp, breathy, aggressive hiss with a slight spitting attack at the start, lasting about one second and fading out. Dry outdoor recording, no reverb, no growl before it, no meow, no music, no other sounds."
+  },
+  "cat_hiss_a": {
+    "kind": "sfx",
+    "seconds": 1.0,
+    "prompt": "A domestic cat hissing: one very short, sharp, high-pitched hiss, like air released through teeth, 'hsssh', with a hard spitting attack at the very start. Isolated sound effect, close microphone, dry, no reverb, no music, no voices, no other sounds."
+  },
+  "cat_hiss_b": {
+    "kind": "sfx",
+    "seconds": 1.5,
+    "prompt": "An angry small cat hisses once: bright, airy, sibilant white-noise hiss, high in pitch, starting instantly and loud, then fading over one second. No growl, no low rumble. Isolated sound effect, close microphone, dry, no reverb, no music, no voices, no other sounds."
+  },
+  "cat_hiss_c": {
+    "kind": "sfx",
+    "seconds": 1.0,
+    "prompt": "Cat spit and hiss: an explosive 'kha!' spit immediately followed by a short thin high hiss. Very fast attack. Isolated sound effect, close microphone, dry, no reverb, no music, no voices, no other sounds."
+  },
+  "cat_hiss_d": {
+    "kind": "sfx",
+    "seconds": 2.0,
+    "prompt": "A frightened house cat gives a long, steady, breathy hiss with its mouth wide open, high and thin like steam escaping, about one and a half seconds, without any growling. Isolated sound effect, close microphone, dry, no reverb, no music, no voices, no other sounds."
+  },
+  "cat_hiss_e": {
+    "kind": "sfx",
+    "seconds": 1.5,
+    "prompt": "A kitten hissing defensively: small, high, raspy hiss with a tiny crackle, sudden start. Isolated sound effect, close microphone, dry, no reverb, no music, no voices, no other sounds."
+  },
+  "cat_hiss_f": {
+    "kind": "sfx",
+    "seconds": 1.5,
+    "prompt": "A cat hisses twice in quick succession: two short sharp sibilant hisses, 'hss! hsss', high pitched and aggressive. Isolated sound effect, close microphone, dry, no reverb, no music, no voices, no other sounds."
+  },
+  "cat_hiss_g": {
+    "kind": "sfx",
+    "seconds": 2.0,
+    "prompt": "A cat warns an intruder: a brief low growl of a quarter second that breaks into a loud sharp high hiss with spit. Isolated sound effect, close microphone, dry, no reverb, no music, no voices, no other sounds."
+  },
+  "cat_hiss_h": {
+    "kind": "sfx",
+    "seconds": 1.0,
+    "prompt": "Sharp feline hiss, sibilant 'ssshh' dominated by frequencies above 4 kHz, like a snake hiss mixed with a cat's breath, instant onset, half a second long. Isolated sound effect, close microphone, dry, no reverb, no music, no voices, no other sounds."
+  },
+  "cat_meow_a": {
+    "kind": "sfx",
+    "seconds": 1.0,
+    "prompt": "A young domestic cat meows once: a short, clear, friendly 'meow' of about half a second, mid-high pitch. Isolated sound effect of a real cat, close microphone, dry, no reverb, no music, no human voice, no other sounds."
+  },
+  "cat_meow_b": {
+    "kind": "sfx",
+    "seconds": 1.5,
+    "prompt": "A house cat gives one long drawn-out 'meeoooow', about one second, rising then falling in pitch, sweet and a little demanding. Isolated sound effect of a real cat, close microphone, dry, no reverb, no music, no human voice, no other sounds."
+  },
+  "cat_meow_c": {
+    "kind": "sfx",
+    "seconds": 1.0,
+    "prompt": "A cat chirps a greeting: a short rising trill 'mrrp?' followed by a tiny 'mew'. Isolated sound effect of a real cat, close microphone, dry, no reverb, no music, no human voice, no other sounds."
+  },
+  "cat_meow_d": {
+    "kind": "sfx",
+    "seconds": 1.5,
+    "prompt": "A small cat meows plaintively once: high, thin, slightly wavering 'miaaow', asking for attention. Isolated sound effect of a real cat, close microphone, dry, no reverb, no music, no human voice, no other sounds."
+  },
+  "cat_meow_e": {
+    "kind": "sfx",
+    "seconds": 1.0,
+    "prompt": "A kitten-like cute meow: very short, high and bright 'mew!'. Isolated sound effect of a real cat, close microphone, dry, no reverb, no music, no human voice, no other sounds."
+  },
+  "cat_meow_f": {
+    "kind": "sfx",
+    "seconds": 1.5,
+    "prompt": "A relaxed adult cat says one soft, low-pitched, lazy 'mrow', a little husky. Isolated sound effect of a real cat, close microphone, dry, no reverb, no music, no human voice, no other sounds."
+  },
+  "cat_meow_g": {
+    "kind": "sfx",
+    "seconds": 2.0,
+    "prompt": "A cat calls from a wall: one loud, open, confident 'MEOW' that carries outdoors, about one second long. Isolated sound effect of a real cat, close microphone, dry, no reverb, no music, no human voice, no other sounds."
+  },
+  "cat_meow_h": {
+    "kind": "sfx",
+    "seconds": 1.5,
+    "prompt": "A cat meows twice with a short pause: 'meow... meow', the second slightly higher, friendly. Isolated sound effect of a real cat, close microphone, dry, no reverb, no music, no human voice, no other sounds."
   }
 }

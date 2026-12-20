@@ -56,7 +56,7 @@ namespace Window.App
         {
             (CatClip.Walk, "walk"), (CatClip.Run, "run"), (CatClip.Air, "air"), (CatClip.Fall, "fall"),
             (CatClip.Land, "land"), (CatClip.Squeeze, "squeeze"), (CatClip.JumpUp, "jumpup"), (CatClip.JumpDown, "jumpdown"),
-            (CatClip.Turn, "turn"), (CatClip.Idle, "idle"), (CatClip.JumpOver, "jumpover"), (CatClip.Hiss, "hiss"),
+            (CatClip.Turn, "turn"), (CatClip.Idle, "idle"), (CatClip.JumpOver, "jumpover"), (CatClip.Hiss, "hiss"), (CatClip.Meow, "meow"),
         };
 
         readonly Dictionary<CatClip, CatClipData> _clips = new Dictionary<CatClip, CatClipData>();

@@ -460,6 +460,24 @@ namespace Window.Tests
             Assert.AreEqual(1, m.Facing);
         }
 
+        // 鳴く動きも、威嚇と同じく、その場で止まって終わったら歩きに戻る。2つは同時に始められない
+        [Test]
+        public void MeowHoldsThenReturnsToWalk()
+        {
+            var t = Ground(x => 1f);
+            var b = new CatBody(t, 5f, 2f);
+            var m = new CatMotion();
+            m.Advance(b, Dt);
+            Assert.IsTrue(m.BeginMeow());
+            Assert.IsFalse(m.BeginHiss());
+            Assert.IsFalse(m.Hissing);
+            for (float s = 0f; s < CatMotion.MeowSeconds * 0.5f; s += Dt) { b.Step(t, Dt, 0f, 0f); m.Advance(b, Dt); }
+            Assert.AreEqual(CatClip.Meow, m.Clip);
+            for (float s = 0f; s < CatMotion.MeowSeconds * 0.6f; s += Dt) { b.Step(t, Dt, 0f, 0f); m.Advance(b, Dt); }
+            Assert.IsFalse(m.Calling);
+            Assert.AreNotEqual(CatClip.Meow, m.Clip);
+        }
+
         // 狭い切れ目は、降りずに跳び越す
         [Test]
         public void PilotLeapsOverANarrowGap()
