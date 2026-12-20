@@ -90,6 +90,16 @@ namespace Window.App
     {
         public float x0, step;
         public float[] z;
+        /// <summary>塀の上の明るさ（舞台全体を 1 とした倍率）。tools/splat_light.py が足す。なければ一様。</summary>
+        public float[] light;
+
+        public float LightAt(float x)
+        {
+            if (light == null || light.Length != z.Length) return 1f;
+            float f = Mathf.Clamp((x - x0) / step, 0f, light.Length - 1.001f);
+            int i = Mathf.FloorToInt(f);
+            return Mathf.Lerp(light[i], light[i + 1], f - i);
+        }
 
         public float At(float x)
         {

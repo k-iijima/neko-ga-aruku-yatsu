@@ -240,6 +240,8 @@ namespace Window.App
             // 塀の手前の面より少し奥に立たせる。こうすると、塀のふちが足の先を隠して、乗っているように見える
             // 動きが切り替わった直後は、前の動きの最後の絵と短く重ねる。前半は前の絵の上に新しい絵が現れ、後半は新しい絵の下で
             // 前の絵が消える。どちらかが必ず不透明なので、体が透けない
+            // その場の光。木陰では、塀の上と同じ割合で暗くする（舞台ごとに測った表を引く）
+            float lit = _lane.LightAt(Body.X);
             var size = new Vector2(mirror ? -w : w, h);
             var foot = new Vector2(left + w * 0.5f, bottom);
             if ((Motion.Clip != _shown || size.x * _shownSize.x < 0f) && _shownTex != null)
@@ -265,13 +267,13 @@ namespace Window.App
                 Vector2 at = _fadeStays ? _fadeAt : new Vector2(Body.X, Body.Y) + _fadeOffset;
                 sprites.Add(new SplatSprite
                 {
-                    Texture = _fadeTex, Tint = new Color(1f, 1f, 1f, Mathf.Clamp01(2f - 2f * fade)), Size = _fadeSize,
+                    Texture = _fadeTex, Tint = new Color(lit, lit, lit, Mathf.Clamp01(2f - 2f * fade)), Size = _fadeSize,
                     Position = new Vector3(at.x, at.y - FootSink, lineZ + FootBack + 0.001f),
                 });
             }
             sprites.Add(new SplatSprite
             {
-                Texture = tex, Tint = new Color(1f, 1f, 1f, Mathf.Clamp01(2f * fade)), Size = size,
+                Texture = tex, Tint = new Color(lit, lit, lit, Mathf.Clamp01(2f * fade)), Size = size,
                 Position = new Vector3(foot.x, foot.y - FootSink, lineZ + FootBack),
             });
             sprites.Sort(first, sprites.Count - first, Comparer<SplatSprite>.Create((p, q) => q.Position.z.CompareTo(p.Position.z)));
