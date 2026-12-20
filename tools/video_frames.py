@@ -15,6 +15,8 @@
         少しずつ寄っていくことがある（跳び乗る動画で約1.4倍、降りる動画で約1.65倍）。体の面積の平方根がコマに対して
         まっすぐ増えるとみなして、その分だけ各コマを縮め、通り道も画面の真ん中を中心に縮める
         --match <動きの名前> は、最初の数コマの体の面積が、その動き（歩きなど）と同じ実寸になるように倍率を決める
+        --smooth N は、コマの間を埋めて枚数を N 倍にする（tools/frame_morph.py）。動画は 1秒24コマで、画面は 1秒60回描く。
+        跳ぶ動きを現実の速さ（元の約半分の時間）で回すと、絵の刻みが粗くて動きががたつくので、2倍に細かくする
         --rootloop は、カメラを固定して画面を横切らせた歩きから、1周ぶんのコマを自動で選ぶ（体が画面の端に掛からない
         範囲で、大きさと重心をそろえた姿勢が元に戻るまで）。--steady --rootmotion と一緒に使う
         --rootmotion は、カメラを固定して画面を横切らせた歩き用。足の動きでなく、体が実際に進んだ速さ（重心の横の動き）を
@@ -154,10 +156,14 @@ def write(name: str, loop: list) -> None:
         k = np.ones(3) / 3
         cs = np.stack([np.convolve(np.pad(cs[:, i], 1, mode="edge"), k, mode="valid") for i in (0, 1)], axis=1)
         start, end = cs[:2].mean(0), cs[-2:].mean(0)
-        path = {"path_u": [round(float(v), 4) for v in (cs[:, 0] - start[0]) / (end[0] - start[0])],
+        # 空中にいる間の、下向きの加速度（画素/秒²）。体は空中では重力で落ちるので、これが現実の 9.8 m/s² に当たる。
+        # 生成した動画はゆっくりに作られがちで、ゲームではこの値を見て時間を縮める（CatBody.Begin）
+        fall = np.gradient(np.gradient(cs[:, 1])) * 24.0 * 24.0
+        air = float(np.convolve(fall, np.ones(7) / 7, mode="valid").max())
+        path = {"air_accel_px": max(0.0, air), "path_u": [round(float(v), 4) for v in (cs[:, 0] - start[0]) / (end[0] - start[0])],
                 "path_v": [round(float(v), 4) for v in (cs[:, 1] - start[1]) / (end[1] - start[1])],
                 "dx_px": float(end[0] - start[0]), "dy_px": float(start[1] - end[1]), "duration": len(loop) / 24.0}
-        print(f"通り道: 横 {path['dx_px']:.0f} 画素、縦 {path['dy_px']:.0f} 画素（上が正）、{path['duration']:.2f} 秒")
+        print(f"通り道: 横 {path['dx_px']:.0f} 画素、縦 {path['dy_px']:.0f} 画素（上が正）、{path['duration']:.2f} 秒、空中の加速度 {path['air_accel_px']:.0f} 画素/秒/秒")
     both, only_x = "--center" in sys.argv, "--centerx" in sys.argv
     centre_y = float(np.mean([np.nonzero(f[..., 3] > 128)[0].mean() for f in loop]))
     if both or only_x:
@@ -177,6 +183,10 @@ def write(name: str, loop: list) -> None:
         loop = [cv2.warpAffine(f, np.float32([[1, 0, 0], [0, 1, base - lo]]), (w, h), flags=cv2.INTER_NEAREST,
                                borderValue=(0, 0, 0, 0)) for f, lo in zip(loop, lows)]
         centre_y = float(np.mean([np.nonzero(f[..., 3] > 128)[0].mean() for f in loop]))
+    times = int(sys.argv[sys.argv.index("--smooth") + 1]) if "--smooth" in sys.argv else 1
+    if times > 1:
+        from frame_morph import between, premultiply, unpremultiply
+        loop = [unpremultiply(f) for f in between([premultiply(f) for f in loop], times, loop="--range" not in sys.argv)]
     speed = root_speed if root_speed else ground_speed(loop) if "--range" not in sys.argv else 0.0
     mask = np.max(np.stack([f[..., 3] for f in loop]), axis=0) > 24
     ys, xs = np.nonzero(mask)
@@ -186,11 +196,11 @@ def write(name: str, loop: list) -> None:
     for old in out.glob("*.png"):
         old.unlink()
     for i, f in enumerate(loop, 1):
-        cv2.imwrite(str(out / f"{name}_{i:02d}.png"), f[y0:y1, x0:x1])
+        cv2.imwrite(str(out / f"{name}_{i:03d}.png"), f[y0:y1, x0:x1])
     # 重心の位置（切り出した絵の左下から、画素）。横をそろえていなければ、横は絵の真ん中とみなす
     import json
     cx = (w / 2 - x0) if (both or only_x) else (x1 - x0) / 2
-    meta = {"cx": float(cx), "cy": float(y1 - centre_y), "fps": 24, "ground_px_per_frame": speed,
+    meta = {"cx": float(cx), "cy": float(y1 - centre_y), "fps": 24 * times, "ground_px_per_frame": speed / times,
             "mpp_scale": 1.0 / float(sys.argv[sys.argv.index("--size") + 1]) if "--size" in sys.argv else 1.0}
     if "--match" in sys.argv:
         ref = ROOT / "Assets" / "Generated" / "animation" / sys.argv[sys.argv.index("--match") + 1]

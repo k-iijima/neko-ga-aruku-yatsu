@@ -13,6 +13,11 @@ namespace Window.Core
     {
         /// <summary>元の動きの長さ（秒）と、そのとき体が動いた距離（m。上と前が正）。</summary>
         public float Duration, NaturalDx, NaturalDy;
+        /// <summary>
+        /// 元の動きで、体が空中にいる間の下向きの加速度（m/s²）。現実なら重力と同じ 9.8 になる。生成した動画はゆっくりに
+        /// 作られがちで、2 前後しかない。0 なら分からない。
+        /// </summary>
+        public float AirAccel;
         /// <summary>時間を等分した各点での、横と縦の進み具合。</summary>
         public float[] U, V;
 
@@ -40,6 +45,8 @@ namespace Window.Core
         public const float GroundAccel = 12f;
         public const float AirAccel = 2f;
         public const float MaxOvershoot = 0.10f;     // 跳び乗るとき、着く面より上へ行きすぎてよい高さ（m）
+        public const float MinPathScale = 0.45f;     // 決まった動きを、元の長さのここまで縮めてよい。構えと着地は筋肉の動きで、重力では決まらない
+        public const float MaxPathScale = 1.2f;
 
         public float X { get; private set; }
         public float Y { get; private set; }
@@ -62,6 +69,8 @@ namespace Window.Core
         /// <summary>決まった動きの最中か。その種類と、進み具合（0〜1）。</summary>
         public CatManeuver Maneuver { get; private set; }
         public float ManeuverProgress { get; private set; }
+        /// <summary>今の決まった動きに掛ける秒数。</summary>
+        public float ManeuverSeconds => _pathSeconds;
 
         float _peak;
         bool _started;
@@ -78,7 +87,8 @@ namespace Window.Core
 
         /// <summary>
         /// 決まった動きを始める。地面にいるときだけ始められる。終点 (toX, toY) は、着地する足元の位置。
-        /// 動く高さが元の動きと違えば、かかる時間を高さの平方根に比例して変える（落ちる時間は高さの平方根に比例する）。
+        /// かかる時間は、空中での体の加速度が重力と同じになるように決める。元の動きの加速度が a、高さを r 倍に伸ばすなら、
+        /// 時間を √(r·a/g) 倍にすると、空中の加速度がちょうど g になる。
         /// </summary>
         public bool Begin(CatManeuver kind, CatPath path, float toX, float toY)
         {
@@ -90,8 +100,11 @@ namespace Window.Core
             _toX = toX;
             _toY = toY;
             float ratio = Math.Abs(path.NaturalDy) > 0.01f ? Math.Abs((toY - Y) / path.NaturalDy) : 1f;
-            // 動きの大半は、構える時間と着地を収める時間で、高さでは変わらない。空中の分だけ少し延ばす
-            _pathSeconds = path.Duration * Math.Max(1f, Math.Min(1.2f, (float)Math.Sqrt(ratio)));
+            // 加速度が分からない動きは、元の長さのまま使い、高いときだけ少し延ばす
+            float scale = path.AirAccel > 0f
+                ? Math.Max(MinPathScale, Math.Min(MaxPathScale, (float)Math.Sqrt(ratio * path.AirAccel / Gravity)))
+                : Math.Max(1f, Math.Min(MaxPathScale, (float)Math.Sqrt(ratio)));
+            _pathSeconds = path.Duration * scale;
             // 元の動きは、終点より少し高い所を通ってから下りて着く。高さを引き伸ばすと、その「行きすぎ」も一緒に
             // 伸びて、塀のはるか上を通ってしまう。行きすぎは MaxOvershoot までに抑える
             float peak = 1f;

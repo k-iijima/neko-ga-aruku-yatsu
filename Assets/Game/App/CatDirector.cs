@@ -57,12 +57,9 @@ namespace Window.App
             // 歩くときの重心の高さ。空中の動きは、重心がこの高さに来るように置く
             _centreHeight = clips[CatClip.Walk].Meta.cy * clips[CatClip.Walk].Mpp(settings.Mpp);
             Body = new CatBody(terrain, settings.Start.x + settings.CatOffset, settings.Start.y + 3f);
-            // 絵を等倍（1秒24コマ）で回したときに体が進む速さ。着いている足が絵の中で後ろへ動く速さから決まる
-            Motion = new CatMotion
-            {
-                WalkNaturalSpeed = clips[CatClip.Walk].Meta.ground_px_per_frame * clips[CatClip.Walk].Mpp(settings.Mpp) * 24f,
-                RunNaturalSpeed = clips[CatClip.Run].Meta.ground_px_per_frame * clips[CatClip.Run].Mpp(settings.Mpp) * 24f,
-            };
+            // 絵を等倍で回したときに体が進む速さ。着いている足が絵の中で後ろへ動く速さから決まる
+            float Natural(CatClipData c) => c.Meta.ground_px_per_frame * c.Mpp(settings.Mpp) * c.Fps;
+            Motion = new CatMotion { WalkNaturalSpeed = Natural(clips[CatClip.Walk]), RunNaturalSpeed = Natural(clips[CatClip.Run]) };
         }
 
         /// <summary>人の入力で跳ぶ。跳べたら true。</summary>
@@ -129,7 +126,7 @@ namespace Window.App
             bool once = Motion.Clip == CatClip.Air || Motion.Clip == CatClip.Land || path;
             float cm = clip.Mpp(_s.Mpp);
             int n = clip.Frames.Count;
-            int frame = once ? Mathf.Min(n - 1, Mathf.FloorToInt(Motion.Time * (n - 1))) : Mathf.FloorToInt(Motion.Time * 24f) % n;
+            int frame = once ? Mathf.Min(n - 1, Mathf.RoundToInt(Motion.Time * (n - 1))) : Mathf.FloorToInt(Motion.Time * clip.Fps) % n;
             var tex = clip.Frames[frame];
             bool air = Motion.Clip == CatClip.Air || Motion.Clip == CatClip.Fall || path;
             float w = tex.width * cm, h = tex.height * cm;

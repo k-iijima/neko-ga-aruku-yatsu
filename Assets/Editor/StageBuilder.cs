@@ -49,7 +49,7 @@ namespace Window.EditorTools
                 cat.blitShader = Shader.Find("Window/SplatBlit");
                 cat.sceneScale = Num(Arg("-scale") ?? "0.5");
                 cat.startX = Num(Arg("-startX") ?? "0");
-                cat.kmh = Num(Arg("-kmh") ?? "2.2");
+                cat.kmh = Num(Arg("-kmh") ?? "1.8");
                 cat.fovDeg = Num(Arg("-fov") ?? "40");
                 cat.follow = Num(Arg("-follow") ?? "0.36");
                 cat.catOffset = Num(Arg("-offset") ?? "-0.35");

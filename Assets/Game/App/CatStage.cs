@@ -34,7 +34,7 @@ namespace Window.App
 
         [Header("見る側")]
         public float startX;
-        public float kmh = 2.2f;
+        public float kmh = 1.8f;
         public float shutter = 120f;
         public float fovDeg = 40f;
         [Range(0f, 1f)] public float follow = 0.36f;

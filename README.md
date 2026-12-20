@@ -16,7 +16,10 @@
   カメラの位置と向きは固定のままで、写す範囲だけをずらす。実物大のネコが画面の幅の4分の1ほどに映る。
 - **ネコは実物大。** 実写の段階の動きは、生成動画から抜いた: 歩く、走る、跳び越す、降りる、跳び乗る、落下中、着地、くぐる、表情。
   - 歩きと走りは、進んだ距離で絵を進める。着いた足が地面の上で止まる。
+  - 歩きは、動画全体になめらかな線を当てはめて位置と大きさをそろえ、コマの間を埋めて 1秒96コマにした
+    （`tools/walk_loop.py`）。1周 0.30m。車の速さは時速1.8km（毎秒0.5m）で、1周 0.6秒。
   - 降りる・跳び乗るは、動画の中で体が通った道ごと使う。端で止まって前脚から降り、しゃがんで後脚で跳ぶ。
+    時間は、空中の加速度が重力に合うように縮める（25cm の段で 0.8〜0.9秒）。
   - 動画ごと、コマごとの大きさの違いは、体の面積を合わせてそろえる。
   - ドット絵の4段階（PixelLab）もある。
 - **物理がある。** 景色の粒から当たり判定の升目を作り（`tools/splat_terrain.py`）、その上で重力、着地、落下、段差、
@@ -30,7 +33,10 @@
 - **実機で動く。** Xperia 1 V で 60fps（GPU は1コマ 13〜14ms）。景色を半分の解像度で描き、ネコは画面の解像度で描いている。
   余裕は約3msしかなく、ほかの端末では未確認。画面を押すと跳ぶ所は、実機ではまだ確かめていない。
 - **ステージは15〜40mで終わる。** つなげて歩き続ける仕組みはない。
-- **降りる・跳び乗るに約2秒かかる。** 構える所から含めた、実物どおりの間。遊びとしては長いかもしれない。
+- **歩きの元の動画に癖がある。** ネコが画面の中で約2.3倍に大きくなり続けるので、同じ大きさに直すと、前足は速く、
+  後ろ足は遅く動く（差は約1割、1歩で 1cm ほどのすべり）。脚が交差するコマは間を埋められず、その脚だけ粗い刻みで動く。
+  歩きの動画を作り直せば直る見込み。
+- **動きの切り替わりで絵が跳ぶ。** 歩きから降りる・跳び乗るへ、姿勢をつながずに切り替えている。
 - **歩きの絵が粗い。** 画面を横切らせた動画ではネコが小さく映るので、今の画角でほぼ等倍。
 - **長く落ちるときの動き**（体をひねる）は控えめなまま。くぐる動きは、テストの地形でしか動かしていない。
 - **光は目分量。** 太陽の向きは電柱の影から決めた値で、ネコの色も景色の光に合わせていない。
@@ -40,8 +46,8 @@
 ### 次に決めること
 
 1. 実機で遊べる形にするか、先にステージをつなげて歩き続けられるようにするか。
-2. 降りる・跳び乗るの間（約2秒）を、実物どおりにするか、遊びのために詰めるか。
-3. 遊びの芯を、跳ぶ、壊す、のどちらに置くか。
+2. 遊びの芯を、跳ぶ、壊す、のどちらに置くか。
+3. 歩きの動画を作り直すか（有料の生成）。
 
 ### 残っている物
 
@@ -66,8 +72,10 @@ python tools/splat_terrain.py stage_tall 2.6 3.5 --ground -1.2          # 当た
 python tools/unity.py shot stage_tall -views 3,9,14 && python tools/compare.py stage_tall 3,9,14
 
 python tools/video.py cat_5_jumpup --execute                # ネコの動き。指示文と置き方は tools/video_catalog.json
-python tools/video_frames.py cat_5_jumpup --range 36,79 --as cat_5p_jumpup --center --path --steady --match cat_5p_walk
-python tools/unity.py film stage_tall -game -6.3,0,0 -kmh 2.2 -film 15,30 -ninja -0.35,0,0,0 -fov 40 -follow 0.36 -phys "Assets/Generated/animation/cat_5p,0,0.00065"
+python tools/walk_loop.py cat_5_walk3 --as cat_5p_walk --match cat_5p_run    # 歩き（なめらかにそろえ、コマの間を埋める）
+python tools/video_frames.py cat_5_jumpup --range 39,79 --as cat_5p_jumpup --center --path --steady --match cat_5p_walk --smooth 2
+python tools/video_frames.py cat_5_jumpdown --range 40,82 --as cat_5p_jumpdown --center --path --steady --match cat_5p_walk --smooth 2
+python tools/unity.py film stage_tall -game -6.3,0,0 -kmh 1.8 -film 18,60 -ninja -0.35,0,0,0 -fov 40 -follow 0.36 -phys "Assets/Generated/animation/cat_5p,0,0.00065"
 
 python tools/pack_cat.py Assets/Generated/animation/cat_5p    # 実機に入れるネコの絵（Assets/DevData/Resources/Cat）
 python tools/unity.py stage stage_tall -cat -startX -6.3       # 実機用の場面（Assets/DevData/stage_tall.unity）

@@ -9,7 +9,7 @@ namespace Window.App
     [Serializable]
     public sealed class CatClipMeta
     {
-        public float cx, cy, fps, ground_px_per_frame, mpp_scale = 1f, dx_px, dy_px, duration;
+        public float cx, cy, fps = 24f, ground_px_per_frame, mpp_scale = 1f, dx_px, dy_px, duration, air_accel_px;
         public float[] path_u, path_v, foot_px;
     }
 
@@ -22,13 +22,20 @@ namespace Window.App
         /// <summary>この動きの絵の、1画素あたりの長さ（m）。baseMpp は基準の動きでの値。</summary>
         public float Mpp(float baseMpp) => baseMpp * (Meta.mpp_scale > 0f ? Meta.mpp_scale : 1f);
 
+        /// <summary>
+        /// くり返す動きの絵の、1秒あたりの枚数。元の動画は 24 で、コマの間を埋めた動きはその数倍になる。
+        /// 画面は1秒に60回描くので、絵の刻みが粗いと、同じ絵が続く回と続かない回ができて動きががたつく。
+        /// </summary>
+        public float Fps => Meta.fps > 0f ? Meta.fps : 24f;
+
         /// <summary>体の通り道（跳び乗る、降りる）。</summary>
         public CatPath Path(float baseMpp)
         {
             float mpp = Mpp(baseMpp);
             return new CatPath
             {
-                Duration = Meta.duration, NaturalDx = Meta.dx_px * mpp, NaturalDy = Meta.dy_px * mpp, U = Meta.path_u, V = Meta.path_v,
+                Duration = Meta.duration, NaturalDx = Meta.dx_px * mpp, NaturalDy = Meta.dy_px * mpp, AirAccel = Meta.air_accel_px * mpp,
+                U = Meta.path_u, V = Meta.path_v,
             };
         }
     }

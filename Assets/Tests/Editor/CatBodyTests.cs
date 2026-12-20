@@ -213,6 +213,47 @@ namespace Window.Tests
             Assert.Greater(b.X, 3.5f);
         }
 
+        // 元の動きがゆっくり（空中の加速度が重力の 1/4）なら、時間を半分にして重力に合わせる
+        [Test]
+        public void ManeuverTimeMatchesGravity()
+        {
+            var t = Ground(x => x < 3f ? 1.5f : 1.0f);
+            var b = new CatBody(t, 2.5f, 2f);
+            var path = Path(2f, -0.5f);
+            path.AirAccel = CatBody.Gravity / 4f;
+            Assert.IsTrue(b.Begin(CatManeuver.JumpDown, path, 3.4f, 1.0f));
+            Assert.AreEqual(1.0f, b.ManeuverSeconds, 0.001f);
+            Run(t, b, 0.9f, 0.6f);
+            Assert.AreEqual(CatManeuver.JumpDown, b.Maneuver);
+            Run(t, b, 0.2f, 0.6f);
+            Assert.AreEqual(CatManeuver.None, b.Maneuver);
+            Assert.AreEqual(1.0f, b.Y, 0.001f);
+        }
+
+        // 高さを伸ばして使うときは、落ちる時間が高さの平方根に比例するぶんだけ長くする
+        [Test]
+        public void ManeuverTimeGrowsWithTheSquareRootOfHeight()
+        {
+            var t = Ground(x => x < 3f ? 2.5f : 0.5f);
+            var b = new CatBody(t, 2.5f, 3f);
+            var path = Path(2f, -0.5f);
+            path.AirAccel = CatBody.Gravity / 16f;      // 高さ 4倍で、時間は √(4/16) = 0.5倍
+            Assert.IsTrue(b.Begin(CatManeuver.JumpDown, path, 3.4f, 0.5f));
+            Assert.AreEqual(1.0f, b.ManeuverSeconds, 0.001f);
+        }
+
+        // 構えと着地は重力で決まらないので、縮めすぎない
+        [Test]
+        public void ManeuverTimeIsNotCutBelowTheLimit()
+        {
+            var t = Ground(x => x < 3f ? 1.5f : 1.0f);
+            var b = new CatBody(t, 2.5f, 2f);
+            var path = Path(2f, -0.5f);
+            path.AirAccel = 0.1f;
+            Assert.IsTrue(b.Begin(CatManeuver.JumpDown, path, 3.4f, 1.0f));
+            Assert.AreEqual(2f * CatBody.MinPathScale, b.ManeuverSeconds, 0.001f);
+        }
+
         // 狭い切れ目は、降りずに跳び越す
         [Test]
         public void PilotLeapsOverANarrowGap()
