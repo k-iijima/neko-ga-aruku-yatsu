@@ -44,6 +44,10 @@ Shader "Window/Splat"
             float4x4 _WorldToView;   // 回転だけ。行 = 右、上、前
             float4 _Intr;            // fx, fy, cx, cy（cy は下から。単位は画素）
             float4 _Target;          // 幅, 高さ, 上下の反転(+1/-1), 0
+            Texture2D _DetailTex;    // 塀の肌の模様（灰色。0.5 が「変えない」）
+            SamplerState sampler_linear_repeat;
+            float4 _Detail;          // 塀の面の奥行き、帯の半幅（m）、強さ、0。強さ 0 なら無効
+            float4 _DetailTile;      // 模様の1回の繰り返しの逆数（横、縦。1/m）
             uint _First;             // このうち何個目から描くか
             float _Blur;             // 露光のあいだに進む距離 × fx。奥行きで割ると、横に流れる画素数になる
 
@@ -62,6 +66,7 @@ Shader "Window/Splat"
                 float depth : TEXCOORD1;    // 掘った跡で切り取る粒なら視点からの奥行き、切り取らないなら 0
                 float4 toLocal : TEXCOORD2; // 画素のずれを local のずれに直す行列（2行）
                 float cell : TEXCOORD3;     // ドット絵にする粒なら升目の大きさ（中心の奥行きでの m）、しないなら 0
+                float detail : TEXCOORD4;   // 塀の粒なら 1（肌の模様を重ねる）
                 float4 color : COLOR0;
             };
 
@@ -83,6 +88,7 @@ Shader "Window/Splat"
                 o.depth = 0;
                 o.toLocal = 0;
                 o.cell = 0;
+                o.detail = 0;
 
                 uint index = _First + id / 6;
                 SplatData s = _Splats[index];
@@ -180,6 +186,9 @@ Shader "Window/Splat"
                 o.local = float3(corner * Extent * grow, 0);
                 o.depth = (!moved && _DigZ.z > 0.5 && s.pos.z >= _DigZ.x && s.pos.z <= _DigZ.y) ? t.z : 0;
                 o.color = float4((s.color & 255) / 255.0, ((s.color >> 8) & 255) / 255.0, ((s.color >> 16) & 255) / 255.0, alpha);
+                // 塀の面の近くにある、色味のない粒（コンクリート）にだけ、肌の模様を重ねる。葉や家には重ねない
+                float hi = max(o.color.r, max(o.color.g, o.color.b)), lo = min(o.color.r, min(o.color.g, o.color.b));
+                o.detail = (_Detail.z > 0 && !moved && abs(s.pos.z - _Detail.x) < _Detail.y && hi - lo < 0.16 * hi) ? 1 : 0;
                 return o;
             }
 
@@ -208,6 +217,14 @@ Shader "Window/Splat"
                     float2 shift = (snapped - world) * _Intr.xy / zr;
                     local += float2(dot(i.toLocal.xy, shift), dot(i.toLocal.zw, shift));
                     rgb = floor(rgb * 12 + 0.5) / 12;     // 色の段を少し減らす
+                }
+                if (i.detail > 0.5)
+                {
+                    // 景色は動画から作った粒で、動画にない細部（ブロックの細かい凹凸）は出ない。画像から取った肌の模様を、
+                    // 塀の面の位置に固定して明るさに掛ける。どの粒も同じ面の同じ位置を読むので、重なってもぼけない
+                    float2 world = _CamPos.xy + (i.pos.xy - _Intr.zw) / _Intr.xy * (_Detail.x - _CamPos.z);
+                    float grain = _DetailTex.Sample(sampler_linear_repeat, world * _DetailTile.xy).r;
+                    rgb *= 1 + (grain - 0.5) * 2 * _Detail.z;
                 }
                 float alpha = i.local.z > 0.5 ? i.color.a : min(0.999, i.color.a * exp(-0.5 * dot(local, local)));
                 if (alpha < 1.0 / 255.0) discard;

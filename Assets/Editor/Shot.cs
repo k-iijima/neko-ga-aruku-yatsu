@@ -37,6 +37,7 @@ namespace Window.EditorTools
     ///                          車（カメラ）は -kmh で進み、ネコは -ninja の x のずれの位置を保とうとして追いかける
     ///   -moves "0:1,6:0,8:-1"    -phys で、その秒から進む向きを変える（右 1、左 -1、止まる 0）。なければ右へ歩き続ける
     ///   -visitor "フォルダ,屋根x,着地x,きっかけx"   -phys で、奥の屋根から別のネコを跳び乗らせる（試作）
+    ///   -grain 0.5               -phys で、塀の肌の模様を重ねる（値は強さ）
     ///   -follow 0.4              写す範囲を、ネコの上下に合わせてずらす。値は、ネコの体の中心を置く画面の高さ（下から 0〜1）。
     ///                          カメラの位置と向きは変えず、写す範囲だけをなめらかに動かす
     ///   -sun "方位,高さ"         太陽の向き（度）。方位は窓の外（+Z）から進む向き（+X）へ測る。ネコの影の落ちる向きと長さが決まる
@@ -301,6 +302,9 @@ namespace Window.EditorTools
             return clip;
         }
 
+        [Serializable]
+        sealed class GrainSize { public float width_m, height_m; }
+
         /// <summary>ネコを物理で動かして撮る。場面の進め方は、実機と同じ CatDirector。</summary>
         static void PhysFilm(SplatCloud cloud, Material material, Material spriteMaterial, SplatView baseView, Vector3 camStart,
             float kmh, float fps, int frames, string name, float catOffset)
@@ -339,6 +343,17 @@ namespace Window.EditorTools
                 moves.Clear();
                 foreach (string m in Arg("-moves").Split(',')) moves.Add((Num(m.Split(':')[0]), (int)Num(m.Split(':')[1])));
             }
+            // -grain 0.5 は、塀の肌の模様（Assets/DevData/名前.detail.png、tools/wall_detail.py）を、その強さで塀に重ねる
+            Texture2D grainTex = null;
+            float grainStrength = Num(Arg("-grain") ?? "0");
+            Vector2 grainSize = Vector2.one;
+            if (grainStrength > 0f)
+            {
+                grainTex = new Texture2D(2, 2, TextureFormat.RGBA32, true, true) { wrapMode = TextureWrapMode.Repeat, filterMode = FilterMode.Trilinear };
+                grainTex.LoadImage(File.ReadAllBytes($"Assets/DevData/{name}.detail.png"));
+                var size = JsonUtility.FromJson<GrainSize>(File.ReadAllText($"Assets/DevData/{name}.detail.json"));
+                grainSize = new Vector2(size.width_m, size.height_m);
+            }
             var sprites = new List<SplatSprite>();
             for (int i = 0; i < frames; i++)
             {
@@ -347,6 +362,14 @@ namespace Window.EditorTools
                 var view = director.View(1920, 1080, i == 0 ? 0f : 1f / fps);
                 view.ShutterTravel = baseView.ShutterTravel;
                 view.Now = i / fps;
+                if (grainTex != null)
+                {
+                    view.Detail = grainTex;
+                    view.DetailDepth = lane.At(director.Body.X);
+                    view.DetailBand = 0.3f;
+                    view.DetailStrength = grainStrength;
+                    view.DetailSize = grainSize;
+                }
                 view.VoidDepth = baseView.VoidDepth;
                 view.GroundHeight = baseView.GroundHeight;
                 sprites.Clear();

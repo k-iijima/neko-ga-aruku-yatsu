@@ -34,6 +34,14 @@ namespace Window.View
         /// </summary>
         public Vector3 ErodeCenter;
         public float ErodeRadius, ErodeDepthScale;
+        /// <summary>
+        /// 塀の肌の模様（tools/wall_detail.py）。DetailDepth の奥行きの面に固定して、その近く（±DetailBand）にある
+        /// 色味のない粒の明るさに掛ける。DetailStrength が 0 か、絵が null なら重ねない。
+        /// </summary>
+        public Texture Detail;
+        public float DetailDepth, DetailBand, DetailStrength;
+        /// <summary>模様の1回の繰り返しの実寸（m）。</summary>
+        public Vector2 DetailSize;
         /// <summary>いちばん粗い升目の大きさ（m）。忍者のドット1つと同じにすると、景色と忍者の粗さがそろう。</summary>
         public float ErodeCell;
 
@@ -80,6 +88,9 @@ namespace Window.View
         static readonly int First = Shader.PropertyToID("_First");
         static readonly int Blur = Shader.PropertyToID("_Blur");
         static readonly int SpriteTex = Shader.PropertyToID("_SpriteTex");
+        static readonly int DetailTex = Shader.PropertyToID("_DetailTex");
+        static readonly int DetailParams = Shader.PropertyToID("_Detail");
+        static readonly int DetailTile = Shader.PropertyToID("_DetailTile");
         static readonly int SpriteOrigin = Shader.PropertyToID("_SpriteOrigin");
         static readonly int SpriteU = Shader.PropertyToID("_SpriteU");
         static readonly int SpriteV = Shader.PropertyToID("_SpriteV");
@@ -172,6 +183,10 @@ namespace Window.View
             SplatBlock.SetVector(GroupMove, view.GroupMove);
             SplatBlock.SetVector(Erode, new Vector4(view.ErodeCenter.x, view.ErodeCenter.y, view.ErodeCenter.z, view.ErodeRadius));
             SplatBlock.SetVector(ErodeParams, new Vector4(view.ErodeDepthScale, Mathf.Max(view.ErodeCell, 0.001f), 0f, 0f));
+            bool grain = view.Detail != null && view.DetailStrength > 0f && view.DetailSize.x > 0f && view.DetailSize.y > 0f;
+            SplatBlock.SetTexture(DetailTex, grain ? view.Detail : Texture2D.grayTexture);
+            SplatBlock.SetVector(DetailParams, new Vector4(view.DetailDepth, view.DetailBand, grain ? view.DetailStrength : 0f, 0f));
+            SplatBlock.SetVector(DetailTile, grain ? new Vector4(1f / view.DetailSize.x, 1f / view.DetailSize.y, 0f, 0f) : Vector4.one);
             SplatBlock.SetBuffer(State, cloud.State);
             SplatBlock.SetFloat(Now, view.Now);
             SplatBlock.SetVector(BreakPush, view.BreakPush);
