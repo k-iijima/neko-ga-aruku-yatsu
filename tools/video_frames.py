@@ -17,6 +17,11 @@
         --match <動きの名前> は、最初の数コマの体の面積が、その動き（歩きなど）と同じ実寸になるように倍率を決める
         --smooth N は、コマの間を埋めて枚数を N 倍にする（tools/frame_morph.py）。動画は 1秒24コマで、画面は 1秒60回描く。
         跳ぶ動きを現実の速さ（元の約半分の時間）で回すと、絵の刻みが粗くて動きががたつくので、2倍に細かくする
+        --feet は、--path の通り道を、着いている足を基準に求める（tools/foot_path.py）。足が着いている間に地面が動かない
+        --from N は、大きさ合わせには範囲の最初のコマを使い、絵にするのは N コマ目からにする
+        --forward は、--feet の通り道で、体が後ろへ戻らないようにする
+        --pace 4-36:4 は、その範囲のコマを4つに1つだけ使う（構える前の、立って見ている間を早送りにする）
+        --ends は、--steady の大きさの直しを、始めと終わりの数コマの大きさを結ぶ線で行う（どちらも立った姿勢のとき）
         --rootloop は、カメラを固定して画面を横切らせた歩きから、1周ぶんのコマを自動で選ぶ（体が画面の端に掛からない
         範囲で、大きさと重心をそろえた姿勢が元に戻るまで）。--steady --rootmotion と一緒に使う
         --rootmotion は、カメラを固定して画面を横切らせた歩き用。足の動きでなく、体が実際に進んだ速さ（重心の横の動き）を
@@ -69,7 +74,13 @@ def main() -> None:
 
     if "--range" in sys.argv:
         a, b = (int(v) for v in sys.argv[sys.argv.index("--range") + 1].split(","))
-        write(out_name, frames[a:b])
+        pick = list(range(a, b))
+        if "--pace" in sys.argv:
+            # 「コマの範囲:間引き」。その範囲は、間引きの数ごとに1コマだけ使う（その分だけ速く動く）
+            span, step = sys.argv[sys.argv.index("--pace") + 1].split(":")
+            p0, p1 = (int(v) for v in span.split("-"))
+            pick = [i for i in pick if not p0 <= i < p1 or (i - p0) % int(step) == 0]
+        write(out_name, [frames[i] for i in pick], pick)
         return
 
     if "--rootloop" in sys.argv:
@@ -136,14 +147,25 @@ def ground_speed(loop: list) -> float:
     return float(np.median(back)) if back else 0.0
 
 
-def write(name: str, loop: list) -> None:
+def write(name: str, loop: list, numbers: list = None) -> None:
+    numbers = numbers or list(range(len(loop)))
     h, w = loop[0].shape[:2]
     zoom = np.ones(len(loop))
     if "--steady" in sys.argv:
         size = np.sqrt([float((f[..., 3] > 128).sum()) for f in loop])
         fit = np.polyval(np.polyfit(np.arange(len(loop)), size, 1), np.arange(len(loop)))
+        if "--ends" in sys.argv:
+            # 始めと終わりがどちらも立った姿勢なら、その2つの大きさを結ぶ。途中の跳ぶ姿勢は面積が変わるので当てにしない
+            fit = np.linspace(size[:3].mean(), size[-3:].mean(), len(loop))
         zoom = fit[0] / fit
         print(f"大きさの直し: 最後のコマを {zoom[-1]:.2f} 倍に縮める")
+    calib_area = None
+    if "--from" in sys.argv:
+        # 大きさは範囲の最初のコマ（立った姿勢）で合わせ、絵にするのは --from のコマから。構える途中の姿勢は面積が違うので、
+        # そこで大きさを合わせると、動きの間でネコの大きさが 2〜3% 変わる
+        calib_area = float(np.mean([(f[..., 3] > 128).sum() * z * z for f, z in zip(loop[:3], zoom[:3])]))
+        keep = [i for i, n in enumerate(numbers) if n >= int(sys.argv[sys.argv.index("--from") + 1])]
+        loop, numbers, zoom = [loop[i] for i in keep], [numbers[i] for i in keep], zoom[keep]
     root_speed = 0.0
     if "--rootmotion" in sys.argv:
         xs = np.array([np.nonzero(f[..., 3] > 128)[1].mean() for f in loop])
@@ -151,8 +173,18 @@ def write(name: str, loop: list) -> None:
         root_speed = float(np.polyfit(np.arange(len(xs)), xs, 1)[0])
     path = None
     if "--path" in sys.argv:
-        cs = np.array([[np.nonzero(f[..., 3] > 128)[1].mean(), np.nonzero(f[..., 3] > 128)[0].mean()] for f in loop])
-        cs = np.array([w / 2, h / 2]) + (cs - np.array([w / 2, h / 2])) * zoom[:, None]
+        if "--feet" in sys.argv:
+            # 着いている足を基準に求める（tools/foot_path.py）。縦は、画像と同じく下を正にして持つ
+            from foot_path import body_path
+            px, py, planted = body_path(loop, zoom, numbers)
+            if "--forward" in sys.argv:
+                # 着地のあと、ネコが足を伸ばしたり足踏みをしたりして、重心が少し後ろへ戻ることがある。体は後ろへ戻さない
+                px = np.maximum.accumulate(px)
+            cs = np.stack([px, -py], axis=1)
+        else:
+            cs = np.array([[np.nonzero(f[..., 3] > 128)[1].mean(), np.nonzero(f[..., 3] > 128)[0].mean()] for f in loop])
+            cs = np.array([w / 2, h / 2]) + (cs - np.array([w / 2, h / 2])) * zoom[:, None]
+            planted = None
         k = np.ones(3) / 3
         cs = np.stack([np.convolve(np.pad(cs[:, i], 1, mode="edge"), k, mode="valid") for i in (0, 1)], axis=1)
         start, end = cs[:2].mean(0), cs[-2:].mean(0)
@@ -163,6 +195,7 @@ def write(name: str, loop: list) -> None:
         path = {"air_accel_px": max(0.0, air), "path_u": [round(float(v), 4) for v in (cs[:, 0] - start[0]) / (end[0] - start[0])],
                 "path_v": [round(float(v), 4) for v in (cs[:, 1] - start[1]) / (end[1] - start[1])],
                 "dx_px": float(end[0] - start[0]), "dy_px": float(start[1] - end[1]), "duration": len(loop) / 24.0}
+        path_points = cs
         print(f"通り道: 横 {path['dx_px']:.0f} 画素、縦 {path['dy_px']:.0f} 画素（上が正）、{path['duration']:.2f} 秒、空中の加速度 {path['air_accel_px']:.0f} 画素/秒/秒")
     both, only_x = "--center" in sys.argv, "--centerx" in sys.argv
     centre_y = float(np.mean([np.nonzero(f[..., 3] > 128)[0].mean() for f in loop]))
@@ -183,6 +216,23 @@ def write(name: str, loop: list) -> None:
         loop = [cv2.warpAffine(f, np.float32([[1, 0, 0], [0, 1, base - lo]]), (w, h), flags=cv2.INTER_NEAREST,
                                borderValue=(0, 0, 0, 0)) for f, lo in zip(loop, lows)]
         centre_y = float(np.mean([np.nonzero(f[..., 3] > 128)[0].mean() for f in loop]))
+    if path:
+        # 足が面を離れている間（動きの進み具合で、いつからいつまで）。いちばん下の足の高さが、始めの面からも終わりの面からも
+        # 離れている間を空中とする。ゲームでは、それ以外の間、いちばん下の足を面の高さに合わせる
+        foot = path_points[:, 1] + np.array([float(np.nonzero(f[..., 3] > 128)[0].max()) for f in loop]) - centre_y
+        near = 5.0
+        left = next((i for i in range(len(foot)) if abs(foot[i] - np.median(foot[:3])) > near), len(foot) - 1)
+        back = next((i for i in range(len(foot) - 1, -1, -1) if abs(foot[i] - np.median(foot[-3:])) > near), 0)
+        if planted is not None:
+            off = np.nonzero(~planted)[0]
+            left, back = (int(off[0]), int(off[-1])) if len(off) else (len(foot) - 1, 0)
+            if back >= len(foot) - 2:
+                # 終わりで足が見つからなかった（足踏みなどで、止まっている足がない）。重心の高さが落ち着いた所を着地とする
+                height = path_points[:, 1]
+                back = next((i for i in range(len(height) - 1, -1, -1) if abs(height[i] - height[-3:].mean()) > 6.0), 0)
+        path["air_from"] = max(0, left - 1) / (len(foot) - 1)
+        path["air_to"] = min(len(foot) - 1, back + 1) / (len(foot) - 1)
+        print(f"足が面を離れているのは、進み具合 {path['air_from']:.2f}〜{path['air_to']:.2f}")
     times = int(sys.argv[sys.argv.index("--smooth") + 1]) if "--smooth" in sys.argv else 1
     if times > 1:
         from frame_morph import between, premultiply, unpremultiply
@@ -206,7 +256,7 @@ def write(name: str, loop: list) -> None:
         ref = ROOT / "Assets" / "Generated" / "animation" / sys.argv[sys.argv.index("--match") + 1]
         ref_scale = json.loads((ref / "meta.json").read_text(encoding="utf-8")).get("mpp_scale", 1.0)
         ref_area = np.mean([float((cv2.imread(str(f), cv2.IMREAD_UNCHANGED)[..., 3] > 128).sum()) for f in sorted(ref.glob("*.png"))])
-        own_area = np.mean([float((f[..., 3] > 128).sum()) for f in loop[:3]])
+        own_area = calib_area or np.mean([float((f[..., 3] > 128).sum()) for f in loop[:3]])
         meta["mpp_scale"] = float(ref_scale * np.sqrt(ref_area / own_area))
         print(f"倍率: 1画素を基準の {meta['mpp_scale']:.3f} 倍の長さとする（{ref.name} の体の大きさに合わせた）")
     if path:

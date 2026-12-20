@@ -237,6 +237,7 @@ namespace Window.Tests
             var t = Ground(x => x < 3f ? 2.5f : 0.5f);
             var b = new CatBody(t, 2.5f, 3f);
             var path = Path(2f, -0.5f);
+            for (int i = 0; i < path.V.Length; i++) path.V[i] = path.U[i];      // 山なりでない、まっすぐ降りる道
             path.AirAccel = CatBody.Gravity / 16f;      // 高さ 4倍で、時間は √(4/16) = 0.5倍
             Assert.IsTrue(b.Begin(CatManeuver.JumpDown, path, 3.4f, 0.5f));
             Assert.AreEqual(1.0f, b.ManeuverSeconds, 0.001f);
@@ -252,6 +253,61 @@ namespace Window.Tests
             path.AirAccel = 0.1f;
             Assert.IsTrue(b.Begin(CatManeuver.JumpDown, path, 3.4f, 1.0f));
             Assert.AreEqual(2f * CatBody.MinPathScale, b.ManeuverSeconds, 0.001f);
+        }
+
+        // 足が着いている間は、元の動きより遠くへ行く分を足さない（足がすべらない）。空中にいる間に足す
+        [Test]
+        public void ExtraDistanceIsCoveredOnlyInTheAir()
+        {
+            var t = Ground(x => x < 3f ? 1.5f : 1.0f);
+            var b = new CatBody(t, 2.5f, 2f);
+            var path = Path(1f, -0.5f);
+            for (int i = 0; i < path.V.Length; i++) path.V[i] = path.U[i];
+            path.AirFrom = 0.4f;
+            path.AirTo = 0.6f;
+            Assert.IsTrue(b.Begin(CatManeuver.JumpDown, path, 2.5f + 0.9f, 1.0f));     // 元の動きは 0.5m。0.4m 余分に進む
+            Run(t, b, 0.3f, 0.6f);
+            Assert.AreEqual(2.5f + 0.5f * 0.3f, b.X, 0.01f);
+            Run(t, b, 0.4f, 0.6f);
+            Assert.AreEqual(2.5f + 0.5f * 0.7f + 0.4f, b.X, 0.01f);
+            Run(t, b, 0.4f, 0.6f);
+            Assert.AreEqual(CatManeuver.None, b.Maneuver);
+        }
+
+        // 歩きの姿勢が合っていない間は、まだ歩ける余地があれば、降りる動きを始めない
+        [Test]
+        public void PilotWaitsForAMatchingPose()
+        {
+            var t = Ground(x => x < 3f ? 1.5f : 0.3f);
+            var b = new CatBody(t, 2.7f, 2f);       // 体の前の端は 2.925。端まで 7.5cm
+            var path = Path(0.7f, -0.5f);
+            Assert.IsFalse(CatPilot.Act(t, b, path, path, true, false));
+            Assert.IsTrue(CatPilot.Act(t, b, path, path, true, true));
+            var late = new CatBody(t, 2.84f, 2f);   // 前の端が、足場の端を 6.5cm 越えた。もう待てない
+            Assert.IsTrue(CatPilot.Act(t, late, path, path, true, false));
+        }
+
+        // ほかの動きから歩きに戻るときは、決めた姿勢から歩きを続ける
+        [Test]
+        public void WalkResumesFromTheMatchingPose()
+        {
+            var t = Ground(x => x < 3f ? 1.5f : 1.0f);
+            var b = new CatBody(t, 2.5f, 2f);
+            var m = new CatMotion { WalkLoopSeconds = 1.2f };
+            m.WalkEntry[(int)CatClip.JumpDown] = 0.5f;
+            var path = Path(0.5f, -0.5f);
+            Assert.IsTrue(b.Begin(CatManeuver.JumpDown, path, 3.4f, 1.0f));
+            bool resumed = false;
+            for (float s = 0f; s < 1f && !resumed; s += Dt)
+            {
+                b.Step(t, Dt, 0.5f, 0f);
+                CatClip before = m.Clip;
+                m.Advance(b, Dt);
+                if (before != CatClip.JumpDown || m.Clip != CatClip.Walk) continue;
+                resumed = true;
+                Assert.AreEqual(0.5f, m.WalkPhase, 0.02f);
+            }
+            Assert.IsTrue(resumed);
         }
 
         // 狭い切れ目は、降りずに跳び越す

@@ -18,6 +18,11 @@ namespace Window.Core
         /// 作られがちで、2 前後しかない。0 なら分からない。
         /// </summary>
         public float AirAccel;
+        /// <summary>
+        /// いちばん下の足が面を離れている間（進み具合で、いつからいつまで）。その前後は足が着いていて、体は元の動きの
+        /// とおりにしか動かさない（引き伸ばすと、着いている足がすべる）。
+        /// </summary>
+        public float AirFrom, AirTo = 1f;
         /// <summary>時間を等分した各点での、横と縦の進み具合。</summary>
         public float[] U, V;
 
@@ -71,11 +76,14 @@ namespace Window.Core
         public float ManeuverProgress { get; private set; }
         /// <summary>今の決まった動きに掛ける秒数。</summary>
         public float ManeuverSeconds => _pathSeconds;
+        /// <summary>今の決まった動きの、始めと終わりの面の高さ。</summary>
+        public float ManeuverFromY => _fromY;
+        public float ManeuverToY => _toY;
 
         float _peak;
         bool _started;
         CatPath _path;
-        float _fromX, _fromY, _toX, _toY, _pathSeconds, _overshoot = 1f;
+        float _fromX, _fromY, _toX, _toY, _pathSeconds, _overshoot = 1f, _airU0, _airU1;
 
         public CatBody(TerrainGrid terrain, float x, float y)
         {
@@ -99,18 +107,23 @@ namespace Window.Core
             _fromY = Y;
             _toX = toX;
             _toY = toY;
-            float ratio = Math.Abs(path.NaturalDy) > 0.01f ? Math.Abs((toY - Y) / path.NaturalDy) : 1f;
-            // 加速度が分からない動きは、元の長さのまま使い、高いときだけ少し延ばす
-            float scale = path.AirAccel > 0f
-                ? Math.Max(MinPathScale, Math.Min(MaxPathScale, (float)Math.Sqrt(ratio * path.AirAccel / Gravity)))
-                : Math.Max(1f, Math.Min(MaxPathScale, (float)Math.Sqrt(ratio)));
-            _pathSeconds = path.Duration * scale;
             // 元の動きは、終点より少し高い所を通ってから下りて着く。高さを引き伸ばすと、その「行きすぎ」も一緒に
             // 伸びて、塀のはるか上を通ってしまう。行きすぎは MaxOvershoot までに抑える
             float peak = 1f;
             foreach (float v in path.V) peak = Math.Max(peak, v);
             float over = (peak - 1f) * Math.Abs(toY - Y);
             _overshoot = over > MaxOvershoot ? MaxOvershoot / over : 1f;
+            // 空中で体が上下する幅が、元の動きの何倍になるか。山なりに跳ぶ動きは、いちばん高い所までの高さで比べる
+            float reach = Math.Abs(toY - Y) * (1f + (peak - 1f) * _overshoot);
+            float natural = Math.Abs(path.NaturalDy) * peak;
+            float ratio = natural > 0.01f ? reach / natural : 1f;
+            // 加速度が分からない動きは、元の長さのまま使い、高いときだけ少し延ばす
+            float scale = path.AirAccel > 0f
+                ? Math.Max(MinPathScale, Math.Min(MaxPathScale, (float)Math.Sqrt(ratio * path.AirAccel / Gravity)))
+                : Math.Max(1f, Math.Min(MaxPathScale, (float)Math.Sqrt(ratio)));
+            _pathSeconds = path.Duration * scale;
+            path.Sample(path.AirFrom, out _airU0, out _);
+            path.Sample(path.AirTo, out _airU1, out _);
             ManeuverProgress = 0f;
             Grounded = false;
             Squeezing = false;
@@ -145,7 +158,10 @@ namespace Window.Core
                 ManeuverProgress += dt / _pathSeconds;
                 _path.Sample(ManeuverProgress, out float u, out float v);
                 if (v > 1f) v = 1f + (v - 1f) * _overshoot;
-                float nx = _fromX + (_toX - _fromX) * u, ny = _fromY + (_toY - _fromY) * v;
+                // 横は、足が着いている間は元の動きのとおりに進め、元の動きより遠くへ行く分は、空中にいる間に足す
+                float extra = (_toX - _fromX) - _path.NaturalDx;
+                float inAir = _airU1 - _airU0 > 1e-4f ? Math.Max(0f, Math.Min(1f, (u - _airU0) / (_airU1 - _airU0))) : u;
+                float nx = _fromX + _path.NaturalDx * u + extra * inAir, ny = _fromY + (_toY - _fromY) * v;
                 Vx = (nx - X) / dt;
                 Vy = (ny - Y) / dt;
                 X = nx;

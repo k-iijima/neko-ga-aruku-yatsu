@@ -15,6 +15,9 @@ namespace Window.App
         public const float Step = 1f / 120f;          // 物理を進める刻み（秒）
         const float ShadowLift = 1.5f;
         const float FootSink = 0.012f, FootBack = 0.05f;
+        const float PhaseSlack = 0.06f;               // 歩きの姿勢が、動きの最初の姿勢に「合っている」とみなす幅（1周を 1 として）
+        const float Dissolve = 0.08f;                 // 動きを切り替えるとき、前の絵と重ねる秒数
+        const float PlantBlend = 0.04f;               // 足を面に合わせる置き方と、重心で置く置き方を入れ替える幅（進み具合）
 
         public struct Settings
         {
@@ -43,8 +46,11 @@ namespace Window.App
         readonly float _centreHeight;
         float _leftover, _centreUp, _centreX, _shiftVelocity, _shiftVelocityX, _followX = -1f;
         bool _viewStarted;
-        CatClip _last = CatClip.Walk;
-        Texture2D _blob;
+        CatClip _last = CatClip.Walk, _shown = CatClip.Walk;
+        Texture2D _blob, _shownTex, _fadeTex;
+        Vector2 _shownOffset, _shownSize, _shownAt, _fadeOffset, _fadeSize, _fadeAt;
+        float _fadeStart = -1f;
+        bool _fadeStays;
 
         public CatDirector(TerrainGrid terrain, LaneData lane, CatClips clips, Settings settings)
         {
@@ -59,7 +65,12 @@ namespace Window.App
             Body = new CatBody(terrain, settings.Start.x + settings.CatOffset, settings.Start.y + 3f);
             // 絵を等倍で回したときに体が進む速さ。着いている足が絵の中で後ろへ動く速さから決まる
             float Natural(CatClipData c) => c.Meta.ground_px_per_frame * c.Mpp(settings.Mpp) * c.Fps;
-            Motion = new CatMotion { WalkNaturalSpeed = Natural(clips[CatClip.Walk]), RunNaturalSpeed = Natural(clips[CatClip.Run]) };
+            Motion = new CatMotion
+            {
+                WalkNaturalSpeed = Natural(clips[CatClip.Walk]), RunNaturalSpeed = Natural(clips[CatClip.Run]),
+                WalkLoopSeconds = clips[CatClip.Walk].Frames.Count / clips[CatClip.Walk].Fps,
+            };
+            foreach (var (clip, _) in CatClips.Names) Motion.WalkEntry[(int)clip] = clips[clip].Meta.exit_phase;
         }
 
         /// <summary>人の入力で跳ぶ。跳べたら true。</summary>
@@ -81,13 +92,23 @@ namespace Window.App
                 // 遅れを取り戻す速さは、歩きのまま出せる範囲に抑える。今の走りの絵は全力の走りで、少し急ぐだけの速さには合わない
                 float target = Mathf.Min(_s.Speed + Mathf.Clamp((want - Body.X) * 1.5f, -_s.Speed * 0.6f, _s.Speed * 1.5f),
                     Mathf.Max(_s.Speed, CatMotion.RunAbove - 0.05f));
-                if (_s.Autopilot) CatPilot.Act(_terrain, Body, _up, _down);
+                if (_s.Autopilot) CatPilot.Act(_terrain, Body, _up, _down, Ready(CatClip.JumpUp), Ready(CatClip.JumpDown));
                 Body.Step(_terrain, Step, target * Motion.SpeedScale, 0f);
                 Motion.Advance(Body, Step);
                 if (Motion.Clip == _last) continue;
                 _last = Motion.Clip;
                 ClipChanged?.Invoke(_last);
             }
+        }
+
+        /// <summary>
+        /// 歩きの今の姿勢が、その動きの最初の姿勢に合っているか。左右の脚が入れ替わった半周先の姿勢も、輪郭は同じなので合うとみなす。
+        /// </summary>
+        bool Ready(CatClip clip)
+        {
+            if (Motion.Clip != CatClip.Walk) return true;
+            float d = Mathf.Abs(Mathf.Repeat(Motion.WalkPhase - _clips[clip].Meta.enter_phase + 0.25f, 0.5f) - 0.25f);
+            return d < PhaseSlack;
         }
 
         /// <summary>今の写す範囲。dt は、前に呼んでからの秒数（追従のなめらかさに使う）。</summary>
@@ -134,9 +155,12 @@ namespace Window.App
             float bottom = air ? Body.Y + _centreHeight - clip.Meta.cy * cm : Body.Y;
             if (path && clip.Meta.foot_px != null && clip.Meta.foot_px.Length == n)
             {
-                // 動きの始めと終わりは足が着いている。その間は、重心でなく、いちばん下の足を面の高さに合わせる
-                float planted = Mathf.Max(1f - Mathf.InverseLerp(0.2f, 0.3f, Motion.Time), Mathf.InverseLerp(0.85f, 0.95f, Motion.Time));
-                bottom = Mathf.Lerp(bottom, Body.Y + clip.Meta.foot_px[frame] * cm - clip.Meta.cy * cm, planted);
+                // いちばん下の足が面に着いている間は、重心でなく、その足を面の高さに合わせる。面は、空中に出る前は始めの面、
+                // 着いた後は終わりの面。体の高さ（重心の通り道）で合わせると、しゃがんだときに足が面に沈む
+                float t = Motion.Time, from = clip.Meta.air_from, to = clip.Meta.air_to;
+                float before = 1f - Mathf.InverseLerp(from - PlantBlend, from, t), after = Mathf.InverseLerp(to, to + PlantBlend, t);
+                float surface = t < (from + to) * 0.5f ? Body.ManeuverFromY : Body.ManeuverToY;
+                bottom = Mathf.Lerp(bottom, surface + clip.Meta.foot_px[frame] * cm - clip.Meta.cy * cm, Mathf.Max(before, after));
             }
             float lineZ = _lane.At(Body.X);
             int first = sprites.Count;
@@ -168,9 +192,40 @@ namespace Window.App
             }
             // 当たり判定の上端は、見た目の上端より 1〜2cm 高く出る（升目の刻みと、ふちの粒のにじみ）。そのぶん体を下げ、
             // 塀の手前の面より少し奥に立たせる。こうすると、塀のふちが足の先を隠して、乗っているように見える
+            // 動きが切り替わった直後は、前の動きの最後の絵と短く重ねる。前半は前の絵の上に新しい絵が現れ、後半は新しい絵の下で
+            // 前の絵が消える。どちらかが必ず不透明なので、体が透けない
+            var offset = new Vector2(left - Body.X, bottom - Body.Y);
+            if (Motion.Clip != _shown && _shownTex != null)
+            {
+                _fadeTex = _shownTex;
+                _fadeOffset = _shownOffset;
+                _fadeSize = _shownSize;
+                _fadeAt = _shownAt;
+                _fadeStart = Time;
+                // 足が着いたまま切り替わるときは、前の絵をその場に残す（着いた足は動かない）。跳ぶ・落ちるへの切り替えは、
+                // 体ごと動くので、前の絵も体に付いていかせる
+                bool Flying(CatClip c) => c == CatClip.Air || c == CatClip.Fall;
+                _fadeStays = !Flying(_shown) && !Flying(Motion.Clip);
+            }
+            _shown = Motion.Clip;
+            _shownTex = tex;
+            _shownOffset = offset;
+            _shownSize = new Vector2(w, h);
+            _shownAt = new Vector2(left, bottom);
+            float fade = _fadeStart >= 0f ? (Time - _fadeStart) / Dissolve : 1f;
+            if (fade < 1f)
+            {
+                Vector2 at = _fadeStays ? _fadeAt : new Vector2(Body.X, Body.Y) + _fadeOffset;
+                sprites.Add(new SplatSprite
+                {
+                    Texture = _fadeTex, Tint = new Color(1f, 1f, 1f, Mathf.Clamp01(2f - 2f * fade)), Size = _fadeSize,
+                    Position = new Vector3(at.x + _fadeSize.x * 0.5f, at.y - FootSink, lineZ + FootBack + 0.001f),
+                });
+            }
             sprites.Add(new SplatSprite
             {
-                Texture = tex, Tint = Color.white, Position = new Vector3(left + w * 0.5f, bottom - FootSink, lineZ + FootBack), Size = new Vector2(w, h),
+                Texture = tex, Tint = new Color(1f, 1f, 1f, Mathf.Clamp01(2f * fade)), Size = new Vector2(w, h),
+                Position = new Vector3(left + w * 0.5f, bottom - FootSink, lineZ + FootBack),
             });
             sprites.Sort(first, sprites.Count - first, Comparer<SplatSprite>.Create((p, q) => q.Position.z.CompareTo(p.Position.z)));
         }
