@@ -181,5 +181,27 @@
       0.2
     ],
     "prompt": "The cat starts small in the upper left of the frame, far away from the camera, standing on the edge of an invisible roof and looking down toward the camera. It crouches at the edge, gathering its hind legs, then jumps down and forward, toward the camera and to the right: during the jump we see it from the front and slightly from above, front paws stretched out ahead, body extended, tail up for balance, and it becomes larger as it comes closer. It lands in the lower centre of the frame on the top of an invisible wall that is close to the camera, front paws first, hind paws following, absorbing the landing by crouching low, and as it lands its body swings round so that it ends up seen exactly from the side, facing right, about three times larger than at the start. It straightens up and takes two calm steps to the right along the invisible wall. The roof and the wall are exactly the same pure green as the background, so they are completely invisible: draw no roof, no wall, no edge, no floor, no line and no shadow. The camera is completely fixed for the whole video: it does not follow the cat, does not pan, tilt or zoom. Photorealistic real orange tabby cat, exactly the same cat as in the image, natural anatomy, weight and timing of a real cat, real fur that moves and ripples with the motion, whiskers and tail reacting naturally. The background stays a perfectly flat, uniform pure green screen for the whole video: no objects, no scenery, no text. Bright even daylight, sharp, no motion blur, no cuts. No sound needed."
+  },
+  "cat_5_sitidle": {
+    "reference": "tools/refs/cat_5_sit.png",
+    "duration": "5s",
+    "resolution": "720p",
+    "scale": 0.5,
+    "place": [
+      0.5,
+      0.55
+    ],
+    "prompt": "The cat sits upright and still on an invisible surface for the whole video, in exactly the same place and pose as in the image, seen from the front and slightly from the right, looking down toward the camera. It stays sitting: its paws and haunches never move. It is calm and alive: it breathes, blinks slowly, one ear turns and twitches, the tip of its tail flicks now and then, and its head turns only a little as it watches something below. It does not stand up, walk, lie down, groom or jump. The camera is completely fixed: it does not pan, tilt or zoom, and the cat stays exactly the same size and in the same place from the first frame to the last. The surface is exactly the same pure green as the background, so it is invisible: draw no surface, no line and no shadow. Photorealistic real orange tabby cat, exactly the same cat as in the image, natural anatomy, weight and timing of a real cat, real fur that moves and ripples with the motion, whiskers and tail reacting naturally. The background stays a perfectly flat, uniform pure green screen for the whole video: no objects, no scenery, no text. Bright even daylight, sharp, no motion blur, no cuts. No sound needed."
+  },
+  "cat_5_sitjump": {
+    "reference": "tools/refs/cat_5_sit.png",
+    "duration": "5s",
+    "resolution": "720p",
+    "scale": 0.26,
+    "place": [
+      0.24,
+      0.3
+    ],
+    "prompt": "A view like a profile shot taken with a very long telephoto lens from far away, so there is no perspective change: the cat stays exactly the same size in the frame from the first frame to the last. The cat starts sitting upright on the edge of an invisible roof in the upper left of the frame, in the pose of the image, looking down. It notices something below, stands up on all four legs, steps to the very edge, lowers its front body and gathers its hind legs, then jumps down and to the right in one clean arc: front paws stretched out ahead, body extended, tail up for balance, turning in the air so that by the time it lands it is seen exactly from the side, facing right. It lands in the lower right of the frame on the top of an invisible wall, front paws first, hind paws following, crouching low to absorb the landing, then straightens up and stands still, seen exactly from the side, facing right. The roof and the wall are exactly the same pure green as the background, so they are completely invisible: draw no roof, no wall, no edge, no floor, no line and no shadow. The camera is completely fixed for the whole video: it does not follow the cat, does not pan, tilt, zoom or dolly. Photorealistic real orange tabby cat, exactly the same cat as in the image, natural anatomy, weight and timing of a real cat, real fur that moves and ripples with the motion, whiskers and tail reacting naturally. The background stays a perfectly flat, uniform pure green screen for the whole video: no objects, no scenery, no text. Bright even daylight, sharp, no motion blur, no cuts. No sound needed."
   }
 }

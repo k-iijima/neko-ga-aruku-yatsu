@@ -44,7 +44,7 @@ def main() -> None:
         if len(q) < ENOUGH:
             continue
         z, y = q[:, 2], q[:, 1]
-        best = (0, None)
+        best = (0, None, 0.0)
         for _ in range(200):
             i, j = rng.integers(0, len(q), 2)
             if abs(z[i] - z[j]) < 0.3:
@@ -54,7 +54,7 @@ def main() -> None:
                 continue
             on = np.abs(y - (y[i] + slope * (z - z[i]))) / np.hypot(1.0, slope) < FIT
             if on.sum() > best[0]:
-                best = (int(on.sum()), on)
+                best = (int(on.sum()), on, float(slope))
         if best[0] < ENOUGH:
             continue
         on = best[1]
@@ -67,7 +67,7 @@ def main() -> None:
         if front < NEAR + 0.25 or np.median(y[edge]) < LOW + 0.2:
             continue
         found.append({"x": round(float(x0 + STEP / 2), 3), "y": round(float(np.median(y[edge])), 3),
-                      "z": round(float(front + 0.08), 3), "count": best[0]})
+                      "z": round(float(front + 0.08), 3), "slope": round(best[2], 3), "count": best[0]})
     # 軒先は水平に続く。隣の位置に、同じ高さ、同じ奥行きの縁がある物だけを残す。斜めに伸びた枝や、家の壁の一部を
     # 屋根と見まちがえた物は、隣と高さがそろわないので外れる
     def level(a: dict, b: dict) -> bool:

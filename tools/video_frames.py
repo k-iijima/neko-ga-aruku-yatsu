@@ -25,6 +25,7 @@
         --loopseam N は、--range の動きをくり返せるように、終わりの N コマを範囲の手前のコマへ寄せる
         --level は、同じ高さへ跳び越す動き用。体の高さを、始点と終点を結ぶ線からの高さ（lift_px）で書く
         --large は、--steady で、最後のコマの大きさに合わせる（遠くから近づいてくる動き用）
+        --match-end は、--match の大きさ合わせを、最後の数コマ（立った姿勢）で行う。座った姿勢から始まる動き用
         --forward は、--feet の通り道で、体が後ろへ戻らないようにする
         --pace 4-36:4 は、その範囲のコマを4つに1つだけ使う（構える前の、立って見ている間を早送りにする）
         --ends は、--steady の大きさの直しを、始めと終わりの数コマの大きさを結ぶ線で行う（どちらも立った姿勢のとき）
@@ -302,7 +303,7 @@ def write(name: str, loop: list, numbers: list = None) -> None:
         ref = ROOT / "Assets" / "Generated" / "animation" / sys.argv[sys.argv.index("--match") + 1]
         ref_scale = json.loads((ref / "meta.json").read_text(encoding="utf-8")).get("mpp_scale", 1.0)
         ref_area = np.mean([float((cv2.imread(str(f), cv2.IMREAD_UNCHANGED)[..., 3] > 128).sum()) for f in sorted(ref.glob("*.png"))])
-        own_area = calib_area or np.mean([float((f[..., 3] > 128).sum()) for f in loop[:3]])
+        own_area = calib_area or np.mean([float((f[..., 3] > 128).sum()) for f in (loop[-3:] if "--match-end" in sys.argv else loop[:3])])
         meta["mpp_scale"] = float(ref_scale * np.sqrt(ref_area / own_area))
         print(f"倍率: 1画素を基準の {meta['mpp_scale']:.3f} 倍の長さとする（{ref.name} の体の大きさに合わせた）")
     if both and not path:

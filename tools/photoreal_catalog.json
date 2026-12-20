@@ -55,5 +55,11 @@
     "background": "opaque",
     "out": "data/video/stage_open_src.png",
     "prompt": "Edit this photo: remove the grey concrete block wall completely, as if it had never been built, and show what is behind it. Everything else stays exactly the same: the same houses, roofs, trees, shrubs, utility pole, wires, sky, the same road surface, gutter and white line in the foreground, the same camera position, framing, sunny noon light and colours. Where the wall was, show the real continuation of the scene: the ground of the front gardens directly behind where the wall stood (bare soil, gravel, a few stepping stones, low weeds), the trunks and lower branches of the same trees and shrubs going down to the ground, the lower parts of the house walls with their foundations, doors and windows, all at the correct depth and perspective. Keep only the low concrete footing strip at the edge of the road where the wall used to stand. Do not add any new fence, wall, hedge or object in its place. Sharp, photorealistic, natural, like an unedited smartphone photo, with real detail everywhere."
+  },
+  "cat_5_sit": {
+    "reference": "tools/refs/cat_5_stand.png",
+    "aspect": "1:1",
+    "out": "tools/refs/cat_5_sit.png",
+    "prompt": "This is a photograph of a real young orange tabby cat with a white chest and white paws. Make a new photograph of exactly the same cat (same fur pattern, same face, same colours, same build), photorealistic, real fur, natural anatomy. The cat is sitting upright on its haunches on a flat surface, front legs straight with the front paws together, tail curled round beside its feet. It is seen from the front and slightly from the right side (three-quarter front view), from a camera slightly below the cat, as if the cat sits on a low roof and looks down toward the camera with calm interest, ears forward. The whole cat is in the picture with a little margin, sharp from nose to tail. Bright even daylight from above and in front. Transparent background, no ground, no shadow, nothing else in the picture."
   }
 }
