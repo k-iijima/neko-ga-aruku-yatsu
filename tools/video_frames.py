@@ -24,6 +24,7 @@
         --still は、その場から動かない動き用。コマごとの位置合わせをしない
         --loopseam N は、--range の動きをくり返せるように、終わりの N コマを範囲の手前のコマへ寄せる
         --level は、同じ高さへ跳び越す動き用。体の高さを、始点と終点を結ぶ線からの高さ（lift_px）で書く
+        --large は、--steady で、最後のコマの大きさに合わせる（遠くから近づいてくる動き用）
         --forward は、--feet の通り道で、体が後ろへ戻らないようにする
         --pace 4-36:4 は、その範囲のコマを4つに1つだけ使う（構える前の、立って見ている間を早送りにする）
         --ends は、--steady の大きさの直しを、始めと終わりの数コマの大きさを結ぶ線で行う（どちらも立った姿勢のとき）
@@ -172,7 +173,10 @@ def write(name: str, loop: list, numbers: list = None) -> None:
                 along = np.clip((tall - tall[:3].mean()) / (tall[-3:].mean() - tall[:3].mean()), 0, 1)
                 fit = size[:3].mean() + (size[-3:].mean() - size[:3].mean()) * along
         zoom = fit[0] / fit
-        print(f"大きさの直し: 最後のコマを {zoom[-1]:.2f} 倍に縮める")
+        if "--large" in sys.argv:
+            # 遠くから近づいてくる動き。小さく映った最初のコマに合わせると全体が粗くなるので、大きく映った最後のコマに合わせる
+            zoom = fit[-1] / fit
+        print(f"大きさの直し: 最初のコマを {zoom[0]:.2f} 倍、最後のコマを {zoom[-1]:.2f} 倍にする")
     calib_area = None
     if "--from" in sys.argv:
         # 大きさは範囲の最初のコマ（立った姿勢）で合わせ、絵にするのは --from のコマから。構える途中の姿勢は面積が違うので、
@@ -301,6 +305,9 @@ def write(name: str, loop: list, numbers: list = None) -> None:
         own_area = calib_area or np.mean([float((f[..., 3] > 128).sum()) for f in loop[:3]])
         meta["mpp_scale"] = float(ref_scale * np.sqrt(ref_area / own_area))
         print(f"倍率: 1画素を基準の {meta['mpp_scale']:.3f} 倍の長さとする（{ref.name} の体の大きさに合わせた）")
+    if both and not path:
+        # 重心でそろえた絵は、いちばん下の足が重心から何画素下にあるかも書く（足を面に合わせて置くときに使う）
+        meta["foot_px"] = [float(np.nonzero(f[..., 3] > 128)[0].max() - centre_y) for f in loop]
     if path:
         # 各コマで、いちばん下の足が重心から何画素下にあるか。動きの始めと終わり（足が着いている間）は、重心でなく
         # この足の高さを地面に合わせる。重心で合わせると、しゃがんだ姿勢では足が地面にめり込む

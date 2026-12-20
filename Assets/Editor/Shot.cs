@@ -36,6 +36,7 @@ namespace Window.EditorTools
     ///                          動きは 接頭辞_walk、_run、_air、_fall、_land、_squeeze のフォルダ。跳ぶ時は確認用の操縦が決める。
     ///                          車（カメラ）は -kmh で進み、ネコは -ninja の x のずれの位置を保とうとして追いかける
     ///   -moves "0:1,6:0,8:-1"    -phys で、その秒から進む向きを変える（右 1、左 -1、止まる 0）。なければ右へ歩き続ける
+    ///   -visitor "フォルダ,x,高さ,奥行き,着地x,きっかけx"   -phys で、奥の屋根から別のネコを跳び乗らせる（試作）
     ///   -follow 0.4              写す範囲を、ネコの上下に合わせてずらす。値は、ネコの体の中心を置く画面の高さ（下から 0〜1）。
     ///                          カメラの位置と向きは変えず、写す範囲だけをなめらかに動かす
     ///   -sun "方位,高さ"         太陽の向き（度）。方位は窓の外（+Z）から進む向き（+X）へ測る。ネコの影の落ちる向きと長さが決まる
@@ -316,6 +317,18 @@ namespace Window.EditorTools
                 Mpp = Num(a[2]), Speed = kmh / 3.6f, CatOffset = catOffset, FovDeg = Num(Arg("-fov") ?? RoadSpec.HorizontalFovDeg.ToString(CultureInfo.InvariantCulture)),
                 Follow = Num(Arg("-follow") ?? "-1"), ToSun = CatDirector.SunDirection(Num(sun[0]), Num(sun[1])), Start = camStart, Autopilot = true,
             });
+            if (Arg("-visitor") != null)
+            {
+                // -visitor "連番のフォルダ,屋根x,屋根の高さ,屋根の奥行き,着地x,跳ぶきっかけのx"
+                string[] v = Arg("-visitor").Split(',');
+                float wx = Num(v[4]);
+                director.Visitor = new CatVisitor(LoadClip(v[0]), Num(a[2]), new CatVisitor.Plan
+                {
+                    Roof = new Vector3(Num(v[1]), Num(v[2]), Num(v[3])),
+                    Wall = new Vector3(wx, terrain.GroundBelow(wx, 3f), lane.At(wx) + 0.05f),
+                    TriggerX = Num(v[5]), Seconds = 1.7f, TakeOff = 0.26f, Land = 0.58f, Arc = 0.25f,
+                });
+            }
             var log = new System.Text.StringBuilder();
             director.ClipChanged = c => log.Append($" {director.Time:F2}s {c}@x{director.Body.X:F1},y{director.Body.Y:F2}");
             Debug.Log($"[Shot] 等倍での速さ: 歩き {director.Motion.WalkNaturalSpeed:F2} m/s、走り {director.Motion.RunNaturalSpeed:F2} m/s。車は {kmh / 3.6f:F2} m/s");

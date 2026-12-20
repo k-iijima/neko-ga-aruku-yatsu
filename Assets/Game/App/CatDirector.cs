@@ -46,6 +46,8 @@ namespace Window.App
         public Vector3 CameraPosition => new Vector3(_cameraX, _s.Start.y, _s.Start.z);
         /// <summary>動きが切り替わるたびに呼ぶ（記録用）。</summary>
         public System.Action<CatClip> ClipChanged;
+        /// <summary>奥から跳び乗ってくる別のネコ（試作）。なければ null。</summary>
+        public CatVisitor Visitor;
 
         readonly TerrainGrid _terrain;
         readonly LaneData _lane;
@@ -130,6 +132,7 @@ namespace Window.App
                 _cameraX += (Body.X - _s.CatOffset * _look - _cameraX) * (1f - Mathf.Exp(-Step / CameraLag));
                 CameraSpeed = Mathf.Abs(_cameraX - before) / Step;
 
+                Visitor?.Advance(Step, Body.X);
                 if (Motion.Clip == _last) continue;
                 _last = Motion.Clip;
                 ClipChanged?.Invoke(_last);
@@ -205,6 +208,7 @@ namespace Window.App
             }
             float lineZ = _lane.At(Body.X);
             int first = sprites.Count;
+            Visitor?.Sprites(sprites);
 
             // 影。足の下の面が目より十分低ければ、その面に体の形の影を落とす（太陽と反対の向きへ、高さに応じて伸びる）。
             // 目の高さに近い面（塀の上）は上面がほとんど見えないので、足元を暗くするだけにする
