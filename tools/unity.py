@@ -4,6 +4,7 @@
     python tools/unity.py test    # EditMode のテスト
     python tools/unity.py shot <名前> [-views 0,8,16] [-game x,高さ,奥行き] [-stage]   # 3DGS を shots/ に撮る
     python tools/unity.py stage <名前> -line 高さ,奥行き -eye 高さ,奥行き             # 再生できる場面を組み立てる
+    python tools/unity.py stage <名前> -cat -startX -6.3                               # ネコの場面を組み立てる（先に tools/pack_cat.py）
     python tools/unity.py film <名前> -game x,高さ,奥行き -kmh 40 -film 秒,fps [-ninja ...]   # 動画（shots/<名前>_film.mp4）
     python tools/unity.py android <名前>                                             # 開発用の Android 版（Builds/window-dev.apk）
 """

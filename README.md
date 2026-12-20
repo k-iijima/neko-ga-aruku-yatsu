@@ -25,12 +25,12 @@
 
 ### できていない所
 
-- **遊びになっていない。** 動かしているのは確認用の自動操縦で、人の入力ではない。物理、動きの切り替え、写す範囲の追従は
-  撮影の道具（`Shot` の `-phys`）にしかなく、実機で動く場面（`RoadStage`）にはつないでいない。障害物、失敗、成長もない。
-- **実機では、教室のデータでしか速さを測っていない。** 約60万個で49fps。生成したステージ（66〜82万個）では未計測。
+- **遊びになっていない。** 実機用の場面（`CatStage`）はあり、画面を押すと跳ぶが、跳び乗る・降りるは確認用の自動操縦が
+  決めている。障害物、失敗、成長もない。
+- **実機では、新しい場面をまだ動かせていない。** Android 版（`Builds/window-dev.apk`）は作れたが、端末のワイヤレスデバッグの
+  ポートが変わって入れられなかった。速さを測ったのは教室のデータだけ（約60万個で49fps）。
 - **ステージは15〜40mで終わる。** つなげて歩き続ける仕組みはない。
 - **降りる・跳び乗るに約2秒かかる。** 構える所から含めた、実物どおりの間。遊びとしては長いかもしれない。
-- **跳び乗るときに高く上がりすぎる。** 元の動画の道を、実際の高さに引き伸ばしているため。
 - **歩きの絵が粗い。** 画面を横切らせた動画ではネコが小さく映るので、今の画角でほぼ等倍。
 - **長く落ちるときの動き**（体をひねる）は控えめなまま。くぐる動きは、テストの地形でしか動かしていない。
 - **光は目分量。** 太陽の向きは電柱の影から決めた値で、ネコの色も景色の光に合わせていない。
@@ -68,6 +68,11 @@ python tools/unity.py shot stage_tall -views 3,9,14 && python tools/compare.py s
 python tools/video.py cat_5_jumpup --execute                # ネコの動き。指示文と置き方は tools/video_catalog.json
 python tools/video_frames.py cat_5_jumpup --range 36,79 --as cat_5p_jumpup --center --path --steady --match cat_5p_walk
 python tools/unity.py film stage_tall -game -6.3,0,0 -kmh 2.2 -film 15,30 -ninja -0.35,0,0,0 -fov 40 -follow 0.36 -phys "Assets/Generated/animation/cat_5p,0,0.00065"
+
+python tools/pack_cat.py Assets/Generated/animation/cat_5p    # 実機に入れるネコの絵（Assets/DevData/Resources/Cat）
+python tools/unity.py stage stage_tall -cat -startX -6.3       # 実機用の場面（Assets/DevData/stage_tall.unity）
+python tools/unity.py shot stage_tall -stage                   # その場面を Unity のカメラを通して1枚撮る
+python tools/unity.py android stage_tall                       # Builds/window-dev.apk
 ```
 
 動きの連番（`cat_5p_*`）の作り方は、`tools/video_frames.py` の先頭と、決定ログの「分かったこと」にある。

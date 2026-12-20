@@ -1,0 +1,84 @@
+using System;
+using System.Collections.Generic;
+using UnityEngine;
+using Window.Core;
+
+namespace Window.App
+{
+    /// <summary>tools/video_frames.py が書く meta.json。長さの単位は、その動きの絵の画素。</summary>
+    [Serializable]
+    public sealed class CatClipMeta
+    {
+        public float cx, cy, fps, ground_px_per_frame, mpp_scale = 1f, dx_px, dy_px, duration;
+        public float[] path_u, path_v, foot_px;
+    }
+
+    /// <summary>ネコの動き1つぶんの連番と、その置き方。</summary>
+    public sealed class CatClipData
+    {
+        public readonly List<Texture2D> Frames = new List<Texture2D>();
+        public CatClipMeta Meta = new CatClipMeta();
+
+        /// <summary>この動きの絵の、1画素あたりの長さ（m）。baseMpp は基準の動きでの値。</summary>
+        public float Mpp(float baseMpp) => baseMpp * (Meta.mpp_scale > 0f ? Meta.mpp_scale : 1f);
+
+        /// <summary>体の通り道（跳び乗る、降りる）。</summary>
+        public CatPath Path(float baseMpp)
+        {
+            float mpp = Mpp(baseMpp);
+            return new CatPath
+            {
+                Duration = Meta.duration, NaturalDx = Meta.dx_px * mpp, NaturalDy = Meta.dy_px * mpp, U = Meta.path_u, V = Meta.path_v,
+            };
+        }
+    }
+
+    /// <summary>ネコの動きひとそろい。名前は tools の出力と同じ（walk、run、air、fall、land、squeeze、jumpup、jumpdown）。</summary>
+    public sealed class CatClips
+    {
+        public static readonly (CatClip clip, string name)[] Names =
+        {
+            (CatClip.Walk, "walk"), (CatClip.Run, "run"), (CatClip.Air, "air"), (CatClip.Fall, "fall"),
+            (CatClip.Land, "land"), (CatClip.Squeeze, "squeeze"), (CatClip.JumpUp, "jumpup"), (CatClip.JumpDown, "jumpdown"),
+        };
+
+        readonly Dictionary<CatClip, CatClipData> _clips = new Dictionary<CatClip, CatClipData>();
+
+        public CatClipData this[CatClip clip] => _clips[clip];
+
+        public void Add(CatClip clip, CatClipData data) => _clips[clip] = data;
+
+        /// <summary>配布物に入れた連番を読む。置き場は Resources/<root>/<名前>/ で、絵は名前の順、meta は meta.json。</summary>
+        public static CatClips FromResources(string root)
+        {
+            var set = new CatClips();
+            foreach (var (clip, name) in Names)
+            {
+                var data = new CatClipData();
+                var frames = Resources.LoadAll<Texture2D>($"{root}/{name}");
+                Array.Sort(frames, (a, b) => string.CompareOrdinal(a.name, b.name));
+                data.Frames.AddRange(frames);
+                var meta = Resources.Load<TextAsset>($"{root}/{name}/meta");
+                if (frames.Length == 0 || meta == null) throw new InvalidOperationException($"ネコの動きがない: {root}/{name}");
+                data.Meta = JsonUtility.FromJson<CatClipMeta>(meta.text);
+                set.Add(clip, data);
+            }
+            return set;
+        }
+    }
+
+    /// <summary>塀の奥行き（x ごと）。tools/splat_terrain.py が書く lane.json。</summary>
+    [Serializable]
+    public sealed class LaneData
+    {
+        public float x0, step;
+        public float[] z;
+
+        public float At(float x)
+        {
+            float f = Mathf.Clamp((x - x0) / step, 0f, z.Length - 1.001f);
+            int i = Mathf.FloorToInt(f);
+            return Mathf.Lerp(z[i], z[i + 1], f - i);
+        }
+    }
+}

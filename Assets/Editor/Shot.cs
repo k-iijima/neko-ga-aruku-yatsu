@@ -5,6 +5,7 @@ using System.IO;
 using Unity.Collections;
 using UnityEditor;
 using UnityEngine;
+using Window.App;
 using Window.Core;
 using Window.View;
 
@@ -282,65 +283,10 @@ namespace Window.EditorTools
             rt.Release();
         }
 
-        const float ShadowLift = 1.5f;
-        const float FootSink = 0.012f, FootBack = 0.05f;
-        static Texture2D _blob;
-
-        /// <summary>ふちがぼけた丸。足元を暗くするのに使う。</summary>
-        static Texture2D SoftBlob()
+        /// <summary>撮影用に、フォルダの連番と meta.json から動きを読む。</summary>
+        static CatClipData LoadClip(string folder)
         {
-            if (_blob != null) return _blob;
-            const int n = 32;
-            _blob = new Texture2D(n, n, TextureFormat.RGBA32, false, true) { filterMode = FilterMode.Bilinear, wrapMode = TextureWrapMode.Clamp };
-            var px = new Color32[n * n];
-            for (int y = 0; y < n; y++)
-            {
-                for (int x = 0; x < n; x++)
-                {
-                    float dx = (x + 0.5f) / n * 2f - 1f, dy = (y + 0.5f) / n * 2f - 1f;
-                    float a = Mathf.Clamp01(1f - Mathf.Sqrt(dx * dx + dy * dy));
-                    px[y * n + x] = new Color32(255, 255, 255, (byte)(a * a * 255f));
-                }
-            }
-            _blob.SetPixels32(px);
-            _blob.Apply(false);
-            return _blob;
-        }
-
-        sealed class Clip
-        {
-            public List<Texture2D> Frames = new List<Texture2D>();
-            public float Cx, Cy, GroundPxPerFrame, MppScale = 1f;
-            public ClipMeta Meta;
-
-            /// <summary>体の通り道（跳び乗る、降りる）。mpp は、この動きの絵の1画素あたりの m。</summary>
-            public CatPath Path(float mpp) => new CatPath
-            {
-                Duration = Meta.duration, NaturalDx = Meta.dx_px * mpp, NaturalDy = Meta.dy_px * mpp, U = Meta.path_u, V = Meta.path_v,
-            };
-        }
-
-        [Serializable] class ClipMeta
-        {
-            public float cx, cy, fps, ground_px_per_frame, mpp_scale = 1f, dx_px, dy_px, duration;
-            public float[] path_u, path_v, foot_px;
-        }
-        [Serializable] class Lane
-        {
-            public float x0, step;
-            public float[] z;
-
-            public float At(float x)
-            {
-                float f = Mathf.Clamp((x - x0) / step, 0f, z.Length - 1.001f);
-                int i = Mathf.FloorToInt(f);
-                return Mathf.Lerp(z[i], z[i + 1], f - i);
-            }
-        }
-
-        static Clip LoadClip(string folder)
-        {
-            var clip = new Clip();
+            var clip = new CatClipData();
             string[] files = Directory.GetFiles(folder, "*.png");
             Array.Sort(files, StringComparer.Ordinal);
             foreach (string f in files)
@@ -349,138 +295,39 @@ namespace Window.EditorTools
                 t.LoadImage(File.ReadAllBytes(f));
                 clip.Frames.Add(t);
             }
-            var meta = JsonUtility.FromJson<ClipMeta>(File.ReadAllText(folder + "/meta.json"));
-            clip.Cx = meta.cx;
-            clip.Cy = meta.cy;
-            clip.GroundPxPerFrame = meta.ground_px_per_frame;
-            clip.MppScale = meta.mpp_scale > 0f ? meta.mpp_scale : 1f;
-            clip.Meta = meta;
+            clip.Meta = JsonUtility.FromJson<CatClipMeta>(File.ReadAllText(folder + "/meta.json"));
             return clip;
         }
 
-        /// <summary>ネコを物理で動かして撮る。体の状態から動きを選び、絵の重心を体の位置に合わせて置く。</summary>
-        static void PhysFilm(SplatCloud cloud, Material material, Material spriteMaterial, SplatView view, Vector3 camStart,
+        /// <summary>ネコを物理で動かして撮る。場面の進め方は、実機と同じ CatDirector。</summary>
+        static void PhysFilm(SplatCloud cloud, Material material, Material spriteMaterial, SplatView baseView, Vector3 camStart,
             float kmh, float fps, int frames, string name, float catOffset)
         {
             string[] a = Arg("-phys").Split(',');
-            float mpp = Num(a[2]);
             var terrain = TerrainGrid.FromBytes(File.ReadAllBytes($"Assets/DevData/{name}.terrain.bytes"));
-            var lane = JsonUtility.FromJson<Lane>(File.ReadAllText($"Assets/DevData/{name}.lane.json"));
+            var lane = JsonUtility.FromJson<LaneData>(File.ReadAllText($"Assets/DevData/{name}.lane.json"));
+            var clips = new CatClips();
+            foreach (var (clip, clipName) in CatClips.Names) clips.Add(clip, LoadClip($"{a[0]}_{clipName}"));
             string[] sun = (Arg("-sun") ?? "35,55").Split(',');
-            float az = Num(sun[0]) * Mathf.Deg2Rad, el = Num(sun[1]) * Mathf.Deg2Rad;
-            var toSun = new Vector3(Mathf.Cos(el) * Mathf.Sin(az), Mathf.Sin(el), Mathf.Cos(el) * Mathf.Cos(az));
-            var clips = new Dictionary<CatClip, Clip>
+            var director = new CatDirector(terrain, lane, clips, new CatDirector.Settings
             {
-                { CatClip.Walk, LoadClip(a[0] + "_walk") }, { CatClip.Run, LoadClip(a[0] + "_run") },
-                { CatClip.Air, LoadClip(a[0] + "_air") }, { CatClip.Fall, LoadClip(a[0] + "_fall") },
-                { CatClip.Land, LoadClip(a[0] + "_land") }, { CatClip.Squeeze, LoadClip(a[0] + "_squeeze") },
-                { CatClip.JumpUp, LoadClip(a[0] + "_jumpup") }, { CatClip.JumpDown, LoadClip(a[0] + "_jumpdown") },
-            };
-            var upPath = clips[CatClip.JumpUp].Path(mpp * clips[CatClip.JumpUp].MppScale);
-            var downPath = clips[CatClip.JumpDown].Path(mpp * clips[CatClip.JumpDown].MppScale);
-            Debug.Log($"[Shot] 跳び乗る動き: 上へ {upPath.NaturalDy:F2} m、前へ {upPath.NaturalDx:F2} m、{upPath.Duration:F2} 秒。"
-                + $"降りる動き: 下へ {-downPath.NaturalDy:F2} m、前へ {downPath.NaturalDx:F2} m、{downPath.Duration:F2} 秒");
-            // 歩くときの重心の高さ。空中の動きは、重心がこの高さに来るように置く
-            float centreHeight = clips[CatClip.Walk].Cy * mpp * clips[CatClip.Walk].MppScale;
-            float speed = kmh / 3.6f;
-            var body = new CatBody(terrain, camStart.x + catOffset, camStart.y + 3f);
-            // 絵を等倍（1秒24コマ）で回したときに体が進む速さ。着いている足が絵の中で後ろへ動く速さから決まる
-            var motion = new CatMotion
-            {
-                WalkNaturalSpeed = clips[CatClip.Walk].GroundPxPerFrame * mpp * clips[CatClip.Walk].MppScale * 24f,
-                RunNaturalSpeed = clips[CatClip.Run].GroundPxPerFrame * mpp * clips[CatClip.Run].MppScale * 24f,
-            };
-            Debug.Log($"[Shot] 等倍での速さ: 歩き {motion.WalkNaturalSpeed:F2} m/s、走り {motion.RunNaturalSpeed:F2} m/s。車は {speed:F2} m/s");
-            const int Sub = 4;
-            float follow = Num(Arg("-follow") ?? "-1");
-            float centreUp = view.CyUp, shiftVelocity = 0f, centreX = view.Cx, shiftVelocityX = 0f;
-            float followX = (catOffset * view.Fx / Mathf.Max(0.5f, lane.At(camStart.x) - camStart.z) + view.Cx) / 1920f;
+                Mpp = Num(a[2]), Speed = kmh / 3.6f, CatOffset = catOffset, FovDeg = Num(Arg("-fov") ?? RoadSpec.HorizontalFovDeg.ToString(CultureInfo.InvariantCulture)),
+                Follow = Num(Arg("-follow") ?? "-1"), ToSun = CatDirector.SunDirection(Num(sun[0]), Num(sun[1])), Start = camStart, Autopilot = true,
+            });
             var log = new System.Text.StringBuilder();
-            CatClip last = CatClip.Walk;
+            director.ClipChanged = c => log.Append($" {director.Time:F2}s {c}@x{director.Body.X:F1},y{director.Body.Y:F2}");
+            Debug.Log($"[Shot] 等倍での速さ: 歩き {director.Motion.WalkNaturalSpeed:F2} m/s、走り {director.Motion.RunNaturalSpeed:F2} m/s。車は {kmh / 3.6f:F2} m/s");
+            var sprites = new List<SplatSprite>();
             for (int i = 0; i < frames; i++)
             {
-                for (int k = 0; k < Sub; k++)
-                {
-                    float t = (i + k / (float)Sub) / fps, dt = 1f / (fps * Sub);
-                    float want = camStart.x + speed * t + catOffset;
-                    // 遅れを取り戻す速さは、歩きのまま出せる範囲に抑える。今の走りの絵は全力の走りで、少し急ぐだけの速さには合わない
-                    float target = Mathf.Min(speed + Mathf.Clamp((want - body.X) * 1.5f, -speed * 0.6f, speed * 1.5f),
-                        Mathf.Max(speed, CatMotion.RunAbove - 0.05f));
-                    CatPilot.Act(terrain, body, upPath, downPath);
-                    body.Step(terrain, dt, target * motion.SpeedScale, 0f);
-                    motion.Advance(body, dt);
-                    if (motion.Clip != last)
-                    {
-                        log.Append($" {t:F2}s {motion.Clip}@x{body.X:F1},y{body.Y:F2}");
-                        last = motion.Clip;
-                    }
-                }
+                director.Advance(1f / fps);
+                var view = director.View(1920, 1080, i == 0 ? 0f : 1f / fps);
+                view.ShutterTravel = baseView.ShutterTravel;
                 view.Now = i / fps;
-                view.Position = camStart + new Vector3(speed * i / fps, 0f, 0f);
-                var clip = clips[motion.Clip];
-                bool path = motion.Clip == CatClip.JumpUp || motion.Clip == CatClip.JumpDown;
-                bool once = motion.Clip == CatClip.Air || motion.Clip == CatClip.Land || path;
-                float cm = mpp * clip.MppScale;
-                int n = clip.Frames.Count;
-                int frame = once ? Mathf.Min(n - 1, Mathf.FloorToInt(motion.Time * (n - 1))) : Mathf.FloorToInt(motion.Time * 24f) % n;
-                var tex = clip.Frames[frame];
-                bool air = motion.Clip == CatClip.Air || motion.Clip == CatClip.Fall || path;
-                float w = tex.width * cm, h = tex.height * cm;
-                float left = body.X - clip.Cx * cm;
-                float bottom = air ? body.Y + centreHeight - clip.Cy * cm : body.Y;
-                if (path && clip.Meta.foot_px != null && clip.Meta.foot_px.Length == n)
-                {
-                    // 動きの始めと終わりは足が着いている。その間は、重心でなく、いちばん下の足を面の高さに合わせる
-                    float planted = Mathf.Max(1f - Mathf.InverseLerp(0.2f, 0.3f, motion.Time), Mathf.InverseLerp(0.85f, 0.95f, motion.Time));
-                    float onFeet = body.Y + clip.Meta.foot_px[frame] * cm - clip.Cy * cm;
-                    bottom = Mathf.Lerp(bottom, onFeet, planted);
-                }
-                float lineZ = lane.At(body.X);
-                if (follow >= 0f)
-                {
-                    // ネコの体の中心が、画面の決めた高さに来るように、写す範囲を上下にずらす。急に動かすと酔うので、ばねで追う
-                    // 跳ぶ・落ちる間は速く追う。少し先の位置を見て追うと、遅れが目立たない
-                    float ahead = body.Grounded ? 0f : body.Vy * 0.08f;
-                    float want = follow * 1080f - view.Fy * (body.Y + ahead + centreHeight - view.Position.y) / (lineZ - view.Position.z);
-                    centreUp = i == 0 ? want : Mathf.SmoothDamp(centreUp, want, ref shiftVelocity, body.Grounded ? 0.3f : 0.1f, Mathf.Infinity, 1f / fps);
-                    view.CyUp = centreUp;
-                    // 横も、ネコが画面の決めた位置から外れないように追う。車は一定の速さで進むので、着地で遅れたネコは
-                    // 写す範囲のほうを寄せて画面に残す
-                    float wantX = followX * 1920f - view.Fx * (body.X - view.Position.x) / (lineZ - view.Position.z);
-                    centreX = i == 0 ? wantX : Mathf.SmoothDamp(centreX, wantX, ref shiftVelocityX, 0.25f, Mathf.Infinity, 1f / fps);
-                    view.Cx = centreX;
-                }
-                var sprites = new List<SplatSprite>();
-
-                // 影。足の下の面が目より十分低ければ、その面に体の形の影を落とす（太陽と反対の向きへ、高さに応じて伸びる）。
-                // 目の高さに近い面（塀の上）は上面がほとんど見えないので、足元を暗くするだけにする
-                float floor = terrain.GroundBelow(body.X, body.Y + 0.05f);
-                if (floor < view.Position.y - 0.3f)
-                {
-                    Vector3 Drop(Vector3 p) => p - toSun * ((p.y - floor) / toSun.y) + new Vector3(0f, 0.01f, 0f);
-                    var bl = Drop(new Vector3(left, bottom, lineZ));
-                    var br = Drop(new Vector3(left + w, bottom, lineZ));
-                    var tl = Drop(new Vector3(left, bottom + h, lineZ));
-                    sprites.Add(new SplatSprite
-                    {
-                        Texture = tex, Tint = new Color(0f, 0f, 0f, 0.42f), Flat = true, Origin = bl, U = br - bl, V = tl - bl,
-                        // 路面は大きな粒でできていて、粒の中心が影より手前にある物も多い。影の奥行きで差し込むと、
-                        // その粒に上から塗りつぶされる。影は路面より後に描きたいので、手前へずらして差し込む
-                        Position = new Vector3(0f, 0f, Mathf.Min(bl.z, tl.z) - ShadowLift),
-                    });
-                }
-                else if (!air)
-                {
-                    sprites.Add(new SplatSprite
-                    {
-                        Texture = SoftBlob(), Tint = new Color(0f, 0f, 0f, 0.3f),
-                        Position = new Vector3(body.X, body.Y - 0.02f, lineZ + 0.01f), Size = new Vector2(w * 0.6f, 0.045f),
-                    });
-                }
-                // 当たり判定の上端は、見た目の上端より 1〜2cm 高く出る（升目の刻みと、ふちの粒のにじみ）。そのぶん体を下げ、
-                // 塀の手前の面より少し奥に立たせる。こうすると、塀のふちが足の先を隠して、乗っているように見える
-                sprites.Add(new SplatSprite { Texture = tex, Tint = Color.white, Position = new Vector3(left + w * 0.5f, bottom - FootSink, lineZ + FootBack), Size = new Vector2(w, h) });
-                sprites.Sort((p, q) => q.Position.z.CompareTo(p.Position.z));
+                view.VoidDepth = baseView.VoidDepth;
+                view.GroundHeight = baseView.GroundHeight;
+                sprites.Clear();
+                director.Sprites(sprites, view.Position.y);
                 Save(cloud, material, spriteMaterial, view, sprites, 1920, 1080, $"shots/{name}_film/{i:0000}.png", false);
             }
             Debug.Log($"[Shot] 動きの移り変わり:{log}");

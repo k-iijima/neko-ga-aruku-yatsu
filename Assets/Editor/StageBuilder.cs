@@ -15,6 +15,9 @@ namespace Window.EditorTools
     ///   -eye "高さ,奥行き"    見る位置の、撮影の線からのずれ（m）
     ///   -startX x            最初の位置
     ///   -art ファイル         忍者の絵（Assets/Generated/icon/ の PNG）。なければ仮の絵
+    ///   -cat                 ネコの場面（CatStage）を組む。当たり判定（名前.terrain.bytes）、塀の奥行き（名前.lane.json）、
+    ///                        ネコの動き（Assets/DevData/Resources/Cat、tools/pack_cat.py が作る）が要る。
+    ///                        -startX、-kmh、-fov、-follow、-offset で場面の設定を変えられる
     /// 出力は Assets/DevData/名前.unity。
     /// </summary>
     public static class StageBuilder
@@ -31,6 +34,30 @@ namespace Window.EditorTools
             var cam = go.AddComponent<Camera>();
             cam.clearFlags = CameraClearFlags.SolidColor;
             cam.backgroundColor = Color.black;
+            if (Array.IndexOf(Environment.GetCommandLineArgs(), "-cat") >= 0)
+            {
+                var cat = go.AddComponent<CatStage>();
+                cat.enabled = false;
+                cat.splatData = AssetDatabase.LoadAssetAtPath<TextAsset>($"Assets/DevData/{name}.bytes");
+                cat.terrainData = AssetDatabase.LoadAssetAtPath<TextAsset>($"Assets/DevData/{name}.terrain.bytes");
+                cat.laneData = AssetDatabase.LoadAssetAtPath<TextAsset>($"Assets/DevData/{name}.lane.json");
+                if (cat.splatData == null || cat.terrainData == null || cat.laneData == null)
+                    throw new FileNotFoundException($"Assets/DevData/{name} の景色、当たり判定、塀の奥行きのどれかがない");
+                cat.splatShader = Shader.Find("Window/Splat");
+                cat.spriteShader = Shader.Find("Window/SplatSprite");
+                cat.presentShader = Shader.Find("Window/Present");
+                cat.startX = Num(Arg("-startX") ?? "0");
+                cat.kmh = Num(Arg("-kmh") ?? "2.2");
+                cat.fovDeg = Num(Arg("-fov") ?? "40");
+                cat.follow = Num(Arg("-follow") ?? "0.36");
+                cat.catOffset = Num(Arg("-offset") ?? "-0.35");
+                cat.enabled = true;
+                go.AddComponent<FrameProbe>();
+                string catPath = $"Assets/DevData/{name}.unity";
+                EditorSceneManager.SaveScene(scene, catPath);
+                Debug.Log("[Stage] " + catPath);
+                return;
+            }
             var stage = go.AddComponent<RoadStage>();
             stage.enabled = false;
             stage.splatData = AssetDatabase.LoadAssetAtPath<TextAsset>($"Assets/DevData/{name}.bytes");

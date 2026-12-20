@@ -62,6 +62,8 @@ namespace Window.App
             float avg = _elapsed * 1000f / _frames.Count;
             float p95 = _frames[Mathf.Min(_frames.Count - 1, (int)(_frames.Count * 0.95f))];
             string gpu = _timed > 0 ? $" cpu {_cpuSum / _timed:F1}ms gpu {_gpuSum / _timed:F1}ms" : "";
+            var cat = GetComponent<CatStage>();
+            if (cat != null) gpu += $" 描いた粒 {cat.Drawn}";
             Debug.Log($"[Probe] {1000f / avg:F1} fps 平均 {avg:F1}ms 95% {p95:F1}ms 最大 {_frames[_frames.Count - 1]:F1}ms{gpu}");
             _frames.Clear();
             _elapsed = 0f;
