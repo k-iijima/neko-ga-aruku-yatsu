@@ -84,6 +84,7 @@ namespace Window.Core
         bool _started;
         CatPath _path;
         float _fromX, _fromY, _toX, _toY, _pathSeconds, _overshoot = 1f, _airU0, _airU1;
+        int _side = 1;
 
         public CatBody(TerrainGrid terrain, float x, float y)
         {
@@ -107,6 +108,7 @@ namespace Window.Core
             _fromY = Y;
             _toX = toX;
             _toY = toY;
+            _side = toX >= X ? 1 : -1;      // 左へ動くときは、同じ道を左右反転して使う
             // 元の動きは、終点より少し高い所を通ってから下りて着く。高さを引き伸ばすと、その「行きすぎ」も一緒に
             // 伸びて、塀のはるか上を通ってしまう。行きすぎは MaxOvershoot までに抑える
             float peak = 1f;
@@ -159,9 +161,9 @@ namespace Window.Core
                 _path.Sample(ManeuverProgress, out float u, out float v);
                 if (v > 1f) v = 1f + (v - 1f) * _overshoot;
                 // 横は、足が着いている間は元の動きのとおりに進め、元の動きより遠くへ行く分は、空中にいる間に足す
-                float extra = (_toX - _fromX) - _path.NaturalDx;
+                float extra = Math.Abs(_toX - _fromX) - _path.NaturalDx;
                 float inAir = _airU1 - _airU0 > 1e-4f ? Math.Max(0f, Math.Min(1f, (u - _airU0) / (_airU1 - _airU0))) : u;
-                float nx = _fromX + _path.NaturalDx * u + extra * inAir, ny = _fromY + (_toY - _fromY) * v;
+                float nx = _fromX + _side * (_path.NaturalDx * u + extra * inAir), ny = _fromY + (_toY - _fromY) * v;
                 Vx = (nx - X) / dt;
                 Vy = (ny - Y) / dt;
                 X = nx;
@@ -171,7 +173,7 @@ namespace Window.Core
                 X = _toX;
                 Y = _toY;
                 Vy = 0f;
-                Vx = Math.Max(0f, Math.Min(targetSpeed, Vx));
+                Vx = targetSpeed >= 0f ? Math.Max(0f, Math.Min(targetSpeed, Vx)) : Math.Min(0f, Math.Max(targetSpeed, Vx));
                 Maneuver = CatManeuver.None;
                 Grounded = true;
                 JustLanded = true;

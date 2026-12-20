@@ -35,6 +35,7 @@ namespace Window.EditorTools
     ///   -phys "接頭辞,奥行き,画素あたりm"  -film で、ネコを物理で動かす。当たり判定は Assets/DevData/名前.terrain.bytes、
     ///                          動きは 接頭辞_walk、_run、_air、_fall、_land、_squeeze のフォルダ。跳ぶ時は確認用の操縦が決める。
     ///                          車（カメラ）は -kmh で進み、ネコは -ninja の x のずれの位置を保とうとして追いかける
+    ///   -moves "0:1,6:0,8:-1"    -phys で、その秒から進む向きを変える（右 1、左 -1、止まる 0）。なければ右へ歩き続ける
     ///   -follow 0.4              写す範囲を、ネコの上下に合わせてずらす。値は、ネコの体の中心を置く画面の高さ（下から 0〜1）。
     ///                          カメラの位置と向きは変えず、写す範囲だけをなめらかに動かす
     ///   -sun "方位,高さ"         太陽の向き（度）。方位は窓の外（+Z）から進む向き（+X）へ測る。ネコの影の落ちる向きと長さが決まる
@@ -317,9 +318,17 @@ namespace Window.EditorTools
             var log = new System.Text.StringBuilder();
             director.ClipChanged = c => log.Append($" {director.Time:F2}s {c}@x{director.Body.X:F1},y{director.Body.Y:F2}");
             Debug.Log($"[Shot] 等倍での速さ: 歩き {director.Motion.WalkNaturalSpeed:F2} m/s、走り {director.Motion.RunNaturalSpeed:F2} m/s。車は {kmh / 3.6f:F2} m/s");
+            // -moves "0:1,6:0,7.5:-1" は、その秒から進む向き（右 1、左 -1、止まる 0）を変える。なければ右へ歩き続ける
+            var moves = new List<(float time, int side)> { (0f, 1) };
+            if (Arg("-moves") != null)
+            {
+                moves.Clear();
+                foreach (string m in Arg("-moves").Split(',')) moves.Add((Num(m.Split(':')[0]), (int)Num(m.Split(':')[1])));
+            }
             var sprites = new List<SplatSprite>();
             for (int i = 0; i < frames; i++)
             {
+                foreach (var (time, side) in moves) if (i / fps >= time) director.Move = side;
                 director.Advance(1f / fps);
                 var view = director.View(1920, 1080, i == 0 ? 0f : 1f / fps);
                 view.ShutterTravel = baseView.ShutterTravel;

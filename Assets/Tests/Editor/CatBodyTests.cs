@@ -327,6 +327,51 @@ namespace Window.Tests
             Assert.Greater(b.X, 4f);
         }
 
+        // 左へ歩いても、端で降り、高い面には跳び乗る（同じ動きを左右反転して使う）
+        [Test]
+        public void PilotWorksToTheLeft()
+        {
+            var t = Ground(x => x > 3f && x < 6f ? 1.5f : 0.3f);
+            var b = new CatBody(t, 4.5f, 2f);
+            bool down = false;
+            for (float s = 0f; s < 6f; s += Dt)
+            {
+                CatPilot.Act(t, b, Path(0.6f, 0.5f), Path(0.7f, -0.5f), true, true, -1);
+                down |= b.Maneuver == CatManeuver.JumpDown;
+                b.Step(t, Dt, -0.6f, 0f);
+            }
+            Assert.IsTrue(down);
+            Assert.AreEqual(0.3f, b.Y, 0.001f);
+            Assert.Less(b.X, 2.5f);
+
+            var c = new CatBody(t, 8f, 1f);
+            bool up = false;
+            for (float s = 0f; s < 6f; s += Dt)
+            {
+                CatPilot.Act(t, c, Path(0.6f, 0.5f), Path(0.7f, -0.5f), true, true, -1);
+                up |= c.Maneuver == CatManeuver.JumpUp;
+                c.Step(t, Dt, -0.6f, 0f);
+            }
+            Assert.IsTrue(up);
+            Assert.AreEqual(1.5f, c.Y, 0.001f);
+            Assert.Less(c.X, 5.8f);
+        }
+
+        // 向きは、動いた向きに付いていく。止まっている間は変わらない
+        [Test]
+        public void FacingFollowsTheDirectionOfTravel()
+        {
+            var t = Ground(x => 1f);
+            var b = new CatBody(t, 5f, 2f);
+            var m = new CatMotion();
+            for (float s = 0f; s < 0.5f; s += Dt) { b.Step(t, Dt, -0.5f, 0f); m.Advance(b, Dt); }
+            Assert.AreEqual(-1, m.Facing);
+            for (float s = 0f; s < 0.5f; s += Dt) { b.Step(t, Dt, 0f, 0f); m.Advance(b, Dt); }
+            Assert.AreEqual(-1, m.Facing);
+            for (float s = 0f; s < 0.5f; s += Dt) { b.Step(t, Dt, 0.5f, 0f); m.Advance(b, Dt); }
+            Assert.AreEqual(1, m.Facing);
+        }
+
         // 狭い切れ目は、降りずに跳び越す
         [Test]
         public void PilotLeapsOverANarrowGap()

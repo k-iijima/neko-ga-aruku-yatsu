@@ -22,19 +22,28 @@ namespace Window.App
         public struct Settings
         {
             public float Mpp;             // 基準の動きの絵の、1画素あたりの長さ（m）
-            public float Speed;           // 車の速さ（m/s）
+            public float Speed;           // 歩く速さ（m/s）
             public float CatOffset;       // ネコを置く位置の、カメラからの横のずれ（m）
             public float FovDeg;          // 写す範囲の横の画角
             public float Follow;          // ネコの体の中心を置く画面の高さ（下から 0〜1）。負なら追わない
             public Vector3 ToSun;         // 太陽のある向き
             public Vector3 Start;         // カメラの最初の位置
-            public bool Autopilot;        // 確認用の操縦に、跳ぶ・降りるを任せる
+            public bool Autopilot;        // 段と切れ目の前で、跳び乗る・降りる・跳び越すを自動で始める
+            public float MinX, MaxX;      // ネコが歩ける範囲（景色のある区間）。同じ値なら限らない
         }
+
+        /// <summary>
+        /// 進みたい向き。右が 1、左が -1、止まるが 0。タッチ、キーボード、撮影の道具は、どれもここに入れる。
+        /// 離して 0 にすると、足をそろえる所まで歩いてから止まる。
+        /// </summary>
+        public int Move { get; set; }
+        /// <summary>カメラが横へ動いている速さ（m/s）。動きのぶれに使う。</summary>
+        public float CameraSpeed { get; private set; }
 
         public CatBody Body { get; }
         public CatMotion Motion { get; }
         public float Time { get; private set; }
-        public Vector3 CameraPosition => _s.Start + new Vector3(_s.Speed * Time, 0f, 0f);
+        public Vector3 CameraPosition => new Vector3(_cameraX, _s.Start.y, _s.Start.z);
         /// <summary>動きが切り替わるたびに呼ぶ（記録用）。</summary>
         public System.Action<CatClip> ClipChanged;
 
@@ -44,7 +53,9 @@ namespace Window.App
         readonly Settings _s;
         readonly CatPath _up, _down;
         readonly float _centreHeight;
-        float _leftover, _centreUp, _centreX, _shiftVelocity, _shiftVelocityX, _followX = -1f;
+        float _leftover, _centreUp, _centreX, _shiftVelocity, _shiftVelocityX, _followX = -1f, _cameraX, _look = 1f, _standPhase;
+        const float StandSlack = 0.04f;               // 足がそろったとみなす幅（歩きの1周を 1 として）
+        const float CameraLag = 0.25f, LookLag = 0.6f;
         bool _viewStarted;
         CatClip _last = CatClip.Walk, _shown = CatClip.Walk;
         Texture2D _blob, _shownTex, _fadeTex;
@@ -63,6 +74,9 @@ namespace Window.App
             // 歩くときの重心の高さ。空中の動きは、重心がこの高さに来るように置く
             _centreHeight = clips[CatClip.Walk].Meta.cy * clips[CatClip.Walk].Mpp(settings.Mpp);
             Body = new CatBody(terrain, settings.Start.x + settings.CatOffset, settings.Start.y + 3f);
+            _cameraX = settings.Start.x;
+            // 歩きの中で、四つ足がそろって立った姿勢にいちばん近い所。降りる動きの最後（立った姿勢）とつながる所を使う
+            _standPhase = clips[CatClip.JumpDown].Meta.exit_phase;
             // 絵を等倍で回したときに体が進む速さ。着いている足が絵の中で後ろへ動く速さから決まる
             float Natural(CatClipData c) => c.Meta.ground_px_per_frame * c.Mpp(settings.Mpp) * c.Fps;
             Motion = new CatMotion
@@ -73,12 +87,13 @@ namespace Window.App
             foreach (var (clip, _) in CatClips.Names) Motion.WalkEntry[(int)clip] = clips[clip].Meta.exit_phase;
         }
 
-        /// <summary>人の入力で跳ぶ。跳べたら true。</summary>
+        /// <summary>人の入力で跳ぶ。跳べたら true。進んでいる向き（止まっていれば、向いている向き）へ跳ぶ。</summary>
         public bool Jump()
         {
             if (!Body.Grounded || Body.Maneuver != CatManeuver.None) return false;
             const float vy = 3.0f;
-            return Body.Leap(Mathf.Max(Body.Vx, _s.Speed) + 0.8f, vy);
+            int side = Move != 0 ? Move : Motion.Facing;
+            return Body.Leap(side * (Mathf.Max(Mathf.Abs(Body.Vx), _s.Speed) + 0.8f), vy);
         }
 
         public void Advance(float dt)
@@ -88,18 +103,29 @@ namespace Window.App
             {
                 _leftover -= Step;
                 Time += Step;
-                float want = CameraPosition.x + _s.CatOffset;
-                // 遅れを取り戻す速さは、歩きのまま出せる範囲に抑える。今の走りの絵は全力の走りで、少し急ぐだけの速さには合わない
-                float target = Mathf.Min(_s.Speed + Mathf.Clamp((want - Body.X) * 1.5f, -_s.Speed * 0.6f, _s.Speed * 1.5f),
-                    Mathf.Max(_s.Speed, CatMotion.RunAbove - 0.05f));
-                if (_s.Autopilot) CatPilot.Act(_terrain, Body, _up, _down, Ready(CatClip.JumpUp), Ready(CatClip.JumpDown));
-                Body.Step(_terrain, Step, target * Motion.SpeedScale, 0f);
+                int side = Move;
+                if (_s.MaxX > _s.MinX && ((side > 0 && Body.X >= _s.MaxX) || (side < 0 && Body.X <= _s.MinX))) side = 0;
+                bool acting = side != 0;
+                // 止まるときは、片足を上げたまま固まらないように、足がそろう所まで歩いてから止まる（半周、約15cm 以内）
+                if (side == 0 && Motion.Clip == CatClip.Walk && Body.Grounded && !Body.Blocked && !Standing()) side = Motion.Facing;
+                if (_s.Autopilot && acting) CatPilot.Act(_terrain, Body, _up, _down, Ready(CatClip.JumpUp), Ready(CatClip.JumpDown), side);
+                Body.Step(_terrain, Step, side * _s.Speed * Motion.SpeedScale, 0f);
                 Motion.Advance(Body, Step);
+
+                // カメラは、ネコの少し先を写すように横へ付いていく。向きを変えたら、先を写す側もゆっくり入れ替える
+                _look += (Motion.Facing - _look) * (1f - Mathf.Exp(-Step / LookLag));
+                float before = _cameraX;
+                _cameraX += (Body.X - _s.CatOffset * _look - _cameraX) * (1f - Mathf.Exp(-Step / CameraLag));
+                CameraSpeed = Mathf.Abs(_cameraX - before) / Step;
+
                 if (Motion.Clip == _last) continue;
                 _last = Motion.Clip;
                 ClipChanged?.Invoke(_last);
             }
         }
+
+        /// <summary>歩きの今の姿勢が、足のそろった姿勢か（左右の脚が入れ替わった半周先も同じ）。</summary>
+        bool Standing() => Mathf.Abs(Mathf.Repeat(Motion.WalkPhase - _standPhase + 0.25f, 0.5f) - 0.25f) < StandSlack;
 
         /// <summary>
         /// 歩きの今の姿勢が、その動きの最初の姿勢に合っているか。左右の脚が入れ替わった半周先の姿勢も、輪郭は同じなので合うとみなす。
@@ -122,7 +148,8 @@ namespace Window.App
             float ahead = Body.Grounded ? 0f : Body.Vy * 0.08f;
             float wantY = _s.Follow * height - view.Fy * (Body.Y + ahead + _centreHeight - view.Position.y) / depth;
             // 横も、ネコが画面の決めた位置から外れないように追う。車は一定の速さで進むので、遅れたネコは写す範囲のほうを寄せて残す
-            float wantX = _followX * width - view.Fx * (Body.X - view.Position.x) / depth;
+            float follow = Mathf.Lerp(1f - _followX, _followX, (_look + 1f) * 0.5f);
+            float wantX = follow * width - view.Fx * (Body.X - view.Position.x) / depth;
             if (!_viewStarted || dt <= 0f)
             {
                 _centreUp = wantY;
@@ -151,7 +178,9 @@ namespace Window.App
             var tex = clip.Frames[frame];
             bool air = Motion.Clip == CatClip.Air || Motion.Clip == CatClip.Fall || path;
             float w = tex.width * cm, h = tex.height * cm;
-            float left = Body.X - clip.Meta.cx * cm;
+            // 左を向いているときは、絵を体の位置で左右反転する
+            bool mirror = Motion.Facing < 0;
+            float left = mirror ? Body.X - (w - clip.Meta.cx * cm) : Body.X - clip.Meta.cx * cm;
             float bottom = air ? Body.Y + _centreHeight - clip.Meta.cy * cm : Body.Y;
             if (path && clip.Meta.foot_px != null && clip.Meta.foot_px.Length == n)
             {
@@ -176,7 +205,8 @@ namespace Window.App
                 var tl = Drop(new Vector3(left, bottom + h, lineZ));
                 sprites.Add(new SplatSprite
                 {
-                    Texture = tex, Tint = new Color(0f, 0f, 0f, 0.42f), Flat = true, Origin = bl, U = br - bl, V = tl - bl,
+                    Texture = tex, Tint = new Color(0f, 0f, 0f, 0.42f), Flat = true,
+                    Origin = mirror ? br : bl, U = mirror ? bl - br : br - bl, V = tl - bl,
                     // 路面は大きな粒でできていて、粒の中心が影より手前にある物も多い。影の奥行きで差し込むと、
                     // その粒に上から塗りつぶされる。影は路面より後に描きたいので、手前へずらして差し込む
                     Position = new Vector3(0f, 0f, Mathf.Min(bl.z, tl.z) - ShadowLift),
@@ -194,8 +224,9 @@ namespace Window.App
             // 塀の手前の面より少し奥に立たせる。こうすると、塀のふちが足の先を隠して、乗っているように見える
             // 動きが切り替わった直後は、前の動きの最後の絵と短く重ねる。前半は前の絵の上に新しい絵が現れ、後半は新しい絵の下で
             // 前の絵が消える。どちらかが必ず不透明なので、体が透けない
-            var offset = new Vector2(left - Body.X, bottom - Body.Y);
-            if (Motion.Clip != _shown && _shownTex != null)
+            var size = new Vector2(mirror ? -w : w, h);
+            var foot = new Vector2(left + w * 0.5f, bottom);
+            if ((Motion.Clip != _shown || size.x * _shownSize.x < 0f) && _shownTex != null)
             {
                 _fadeTex = _shownTex;
                 _fadeOffset = _shownOffset;
@@ -209,9 +240,9 @@ namespace Window.App
             }
             _shown = Motion.Clip;
             _shownTex = tex;
-            _shownOffset = offset;
-            _shownSize = new Vector2(w, h);
-            _shownAt = new Vector2(left, bottom);
+            _shownOffset = foot - new Vector2(Body.X, Body.Y);
+            _shownSize = size;
+            _shownAt = foot;
             float fade = _fadeStart >= 0f ? (Time - _fadeStart) / Dissolve : 1f;
             if (fade < 1f)
             {
@@ -219,13 +250,13 @@ namespace Window.App
                 sprites.Add(new SplatSprite
                 {
                     Texture = _fadeTex, Tint = new Color(1f, 1f, 1f, Mathf.Clamp01(2f - 2f * fade)), Size = _fadeSize,
-                    Position = new Vector3(at.x + _fadeSize.x * 0.5f, at.y - FootSink, lineZ + FootBack + 0.001f),
+                    Position = new Vector3(at.x, at.y - FootSink, lineZ + FootBack + 0.001f),
                 });
             }
             sprites.Add(new SplatSprite
             {
-                Texture = tex, Tint = new Color(1f, 1f, 1f, Mathf.Clamp01(2f * fade)), Size = new Vector2(w, h),
-                Position = new Vector3(left + w * 0.5f, bottom - FootSink, lineZ + FootBack),
+                Texture = tex, Tint = new Color(1f, 1f, 1f, Mathf.Clamp01(2f * fade)), Size = size,
+                Position = new Vector3(foot.x, foot.y - FootSink, lineZ + FootBack),
             });
             sprites.Sort(first, sprites.Count - first, Comparer<SplatSprite>.Create((p, q) => q.Position.z.CompareTo(p.Position.z)));
         }

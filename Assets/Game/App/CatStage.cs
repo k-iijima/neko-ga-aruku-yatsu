@@ -40,6 +40,7 @@ namespace Window.App
         [Range(0f, 1f)] public float follow = 0.36f;
         public Vector2 sun = new Vector2(35f, 55f);
         public bool autopilot = true;
+        public float edgeMargin = 1.5f;
 
         SplatCloud _cloud;
         TerrainGrid _terrain;
@@ -51,7 +52,9 @@ namespace Window.App
         GameObject _quad;
         Mesh _quadMesh;
         Camera _camera;
-        float _lastViewTime = -1f;
+        float _lastViewTime = -1f, _pressY;
+        bool _flicked;
+        const float FlickUp = 0.08f;       // 押したまま、画面の高さのこの割合だけ上へ動かしたら跳ぶ
         readonly List<SplatSprite> _sprites = new List<SplatSprite>(4);
 
         /// <summary>直前のコマで描いた粒の数（計測用）。</summary>
@@ -108,6 +111,8 @@ namespace Window.App
                 Mpp = metersPerPixel, Speed = kmh / 3.6f, CatOffset = catOffset, FovDeg = fovDeg, Follow = follow,
                 ToSun = CatDirector.SunDirection(sun.x, sun.y),
                 Start = new Vector3(startX, _cloud.TrackHeight, _cloud.TrackDepth), Autopilot = autopilot,
+                // 景色のある区間の中だけを歩ける。端では止まる
+                MinX = _cloud.TrackMinX + edgeMargin, MaxX = _cloud.TrackMaxX - edgeMargin,
             });
             _lastViewTime = -1f;
         }
@@ -115,10 +120,35 @@ namespace Window.App
         void Update()
         {
             if (!Application.isPlaying || _director == null) return;
-            if (Input.GetMouseButtonDown(0) || Input.GetKeyDown(KeyCode.Space)) _director.Jump();
+            ReadInput();
             _director.Advance(Mathf.Min(Time.deltaTime, 0.1f));
-            // 景色はくり返さないので、撮影した区間の端まで行ったら頭に戻る（仮）
-            if (_director.CameraPosition.x > _cloud.TrackMaxX - 1.5f) Restart();
+        }
+
+        /// <summary>
+        /// 画面の右半分を押している間は右へ、左半分なら左へ歩く。離すと止まる。押したまま上へはじくと跳ぶ。
+        /// キーボードでは、左右の矢印（A、D）で歩き、スペースか上の矢印で跳ぶ。どれも CatDirector の同じ入口に入れる。
+        /// </summary>
+        void ReadInput()
+        {
+            int move = 0;
+            if (Input.GetKey(KeyCode.RightArrow) || Input.GetKey(KeyCode.D)) move = 1;
+            else if (Input.GetKey(KeyCode.LeftArrow) || Input.GetKey(KeyCode.A)) move = -1;
+            if (Input.GetKeyDown(KeyCode.Space) || Input.GetKeyDown(KeyCode.UpArrow)) _director.Jump();
+            if (Input.GetMouseButtonDown(0))
+            {
+                _pressY = Input.mousePosition.y;
+                _flicked = false;
+            }
+            if (Input.GetMouseButton(0))
+            {
+                move = Input.mousePosition.x >= Screen.width * 0.5f ? 1 : -1;
+                if (!_flicked && Input.mousePosition.y - _pressY > Screen.height * FlickUp)
+                {
+                    _flicked = true;
+                    _director.Jump();
+                }
+            }
+            _director.Move = move;
         }
 
         void OnBeginCamera(ScriptableRenderContext context, Camera cam)
@@ -135,7 +165,7 @@ namespace Window.App
             float dt = _lastViewTime < 0f ? 0f : _director.Time - _lastViewTime;
             _lastViewTime = _director.Time;
             var view = _director.View(w, h, dt);
-            view.ShutterTravel = kmh / 3.6f / shutter;
+            view.ShutterTravel = _director.CameraSpeed / shutter;
             view.Now = _director.Time;
             _sprites.Clear();
             _director.Sprites(_sprites, view.Position.y);

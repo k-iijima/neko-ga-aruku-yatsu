@@ -29,6 +29,8 @@ namespace Window.Core
         public readonly float[] WalkEntry = new float[8];
         /// <summary>歩きの1周の中の、今の位置（0〜1）。</summary>
         public float WalkPhase => WalkLoopSeconds > 0f ? Time / WalkLoopSeconds % 1f : 0f;
+        /// <summary>向いている向き。右が 1、左が -1。止まっている間は、最後に動いた向きのまま。</summary>
+        public int Facing { get; private set; } = 1;
 
         public CatClip Clip { get; private set; } = CatClip.Walk;
         /// <summary>
@@ -46,6 +48,8 @@ namespace Window.Core
         {
             float moved = float.IsNaN(_lastX) ? 0f : Math.Abs(body.X - _lastX);
             _lastX = body.X;
+            if (body.Vx > 0.05f) Facing = 1;
+            else if (body.Vx < -0.05f) Facing = -1;
             if (body.JustJumped) _jumped = true;
             if (body.JustLanded)
             {
@@ -128,30 +132,33 @@ namespace Window.Core
         const float Scan = 0.02f;
         const float Crack = 0.06f;                   // これより細い割れ目は、またいで歩く（m）
 
-        /// <summary>動きを始めたら true。体に直接指示する。</summary>
-        public static bool Act(TerrainGrid terrain, CatBody body, CatPath up, CatPath down) => Act(terrain, body, up, down, true, true);
+        /// <summary>動きを始めたら true。体に直接指示する。右へ進む。</summary>
+        public static bool Act(TerrainGrid terrain, CatBody body, CatPath up, CatPath down) => Act(terrain, body, up, down, true, true, 1);
 
         /// <param name="upReady">歩きの姿勢が、跳び乗る動きの最初の姿勢に合っている。</param>
         /// <param name="downReady">歩きの姿勢が、降りる動きの最初の姿勢に合っている。</param>
+        /// <param name="side">進む向き。右が 1、左が -1。</param>
         /// <remarks>
         /// 姿勢が合っていない間は、まだ歩ける余地があれば、始めずに歩き続ける（合う瞬間を待つ）。
         /// 着地点は、元の動きで体が進む距離だけ先にする。それでは足りないときだけ、遠くへ伸ばす。
         /// </remarks>
-        public static bool Act(TerrainGrid terrain, CatBody body, CatPath up, CatPath down, bool upReady, bool downReady)
+        public static bool Act(TerrainGrid terrain, CatBody body, CatPath up, CatPath down, bool upReady, bool downReady, int side = 1)
         {
             if (!body.Grounded || body.Maneuver != CatManeuver.None) return false;
-            float front = body.X + CatBody.Width * 0.5f;
+            float half = CatBody.Width * 0.5f;
+            float front = body.X + side * half;
 
             // 前に、またげない高さの面があるか
             for (float d = 0f; d <= 0.25f; d += Scan)
             {
-                float rise = terrain.GroundBelow(front + d, body.Y + MaxClimb + 0.3f) - body.Y;
+                float at = front + side * d;
+                float rise = terrain.GroundBelow(at, body.Y + MaxClimb + 0.3f) - body.Y;
                 if (rise <= CatBody.StepUp) continue;
                 // 体を低くすれば通れる隙間なら、跳ばずにくぐる
-                if (!terrain.SolidBox(front + d - 0.05f, body.Y + 0.01f, front + d + 0.05f, body.Y + CatBody.CrouchHeight)) return false;
+                if (!terrain.SolidBox(at - 0.05f, body.Y + 0.01f, at + 0.05f, body.Y + CatBody.CrouchHeight)) return false;
                 if (rise > MaxClimb) return false;
                 if (!upReady && d > Scan * 1.5f) return false;
-                float toX = Math.Max(front + d + CatBody.Width * 0.5f + 0.08f, body.X + up.NaturalDx);
+                float toX = body.X + side * Math.Max(half + d + half + 0.08f, up.NaturalDx);
                 return body.Begin(CatManeuver.JumpUp, up, toX, terrain.GroundBelow(toX, body.Y + MaxClimb + 0.3f));
             }
 
@@ -159,27 +166,28 @@ namespace Window.Core
             float edge = float.NaN, ahead = 0f;
             for (float d = -0.05f; d <= 0.10f; d += Scan)
             {
-                if (body.Y - terrain.GroundBelow(front + d, body.Y + 0.05f) < CatBody.StepUp * 1.5f) continue;
+                if (body.Y - terrain.GroundBelow(front + side * d, body.Y + 0.05f) < CatBody.StepUp * 1.5f) continue;
                 // 足が落ちないほど細い割れ目は、足場の切れ目として扱わない
-                if (body.Y - terrain.GroundBelow(front + d + Crack, body.Y + 0.05f) < CatBody.StepUp * 1.5f) continue;
-                edge = front + d;
+                if (body.Y - terrain.GroundBelow(front + side * (d + Crack), body.Y + 0.05f) < CatBody.StepUp * 1.5f) continue;
+                edge = front + side * d;
                 ahead = d;
                 break;
             }
             if (float.IsNaN(edge)) return false;
+            float toEdge = Math.Abs(edge - body.X);
 
             // 向こう側に同じくらいの高さの足場が近くにあれば、跳び越す
             for (float d = 0.1f; d <= MaxLeap; d += Scan)
             {
-                float far = terrain.GroundBelow(edge + d, body.Y + 0.3f);
+                float far = terrain.GroundBelow(edge + side * d, body.Y + 0.3f);
                 if (Math.Abs(far - body.Y) > CatBody.StepUp) continue;
                 const float vy = 2.6f;
                 float air = 2f * vy / CatBody.Gravity;
-                return body.Leap((edge + d + CatBody.Width * 0.5f + 0.1f - body.X) / air, vy);
+                return body.Leap(side * (toEdge + d + half + 0.1f) / air, vy);
             }
             // なければ、下の面へ降りる
             if (!downReady && ahead > -0.05f + Scan * 1.5f) return false;
-            float downX = Math.Max(edge + CatBody.Width * 0.5f + 0.04f, body.X + down.NaturalDx);
+            float downX = body.X + side * Math.Max(toEdge + half + 0.04f, down.NaturalDx);
             return body.Begin(CatManeuver.JumpDown, down, downX, terrain.GroundBelow(downX, body.Y));
         }
     }
