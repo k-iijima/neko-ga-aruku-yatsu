@@ -22,6 +22,7 @@ namespace Window.EditorTools
     ///   -dig "y,幅,高さ,開始秒"            -film の間、忍者の x に付いて動く四角で掘り続ける。y は四角の中心
     ///   -pit "x,幅,深さ,秒"                -film の途中の時刻に、地面に穴を掘る
     ///   -digz "手前,奥"                    掘った跡で切り取る奥行きの帯
+    ///   -erode "半径,奥行きの倍率"          忍者のまわりの景色をドット絵に変える（妄想の侵食）
     ///   -move "x,y,z,幅,高さ,奥行き,跳ねる高さ,傾き"   箱の中の粒を1つの物にして、カメラと並んで跳ねながら進ませる
     ///   -void "奥行き,地面の高さ"          粒のない所に、ドット絵の裏側を見せる
     ///   -stage                 組み立てた場面（Assets/DevData/名前.unity）を、Unity のカメラを通して撮る
@@ -98,11 +99,19 @@ namespace Window.EditorTools
                 }
                 string ninja = Arg("-ninja");
                 var tex = PlaceholderNinja.Create();
+                string[] erode = Arg("-erode")?.Split(',');
                 List<SplatSprite> Sprites(float camX)
                 {
                     if (ninja == null) return null;
                     string[] q = ninja.Split(',');
                     float tall = Num(q[3]);
+                    if (erode != null)
+                    {
+                        view.ErodeCenter = new Vector3(camX + Num(q[0]), Num(q[1]) + tall * 0.5f, Num(q[2]));
+                        view.ErodeRadius = Num(erode[0]);
+                        view.ErodeDepthScale = Num(erode[1]);
+                        view.ErodeCell = tall / tex.height;
+                    }
                     return new List<SplatSprite>
                     {
                         new SplatSprite
@@ -172,13 +181,15 @@ namespace Window.EditorTools
                             if (_dig.Dig(area) > 0)
                                 cloud.Break(new Bounds(new Vector3(area.center.x, area.center.y, zMid), new Vector3(area.width, area.height, zSize)), view.Now);
                         }
-                        Save(cloud, material, spriteMaterial, view, Sprites(view.Position.x), 1920, 1080, $"shots/{name}_film/{i:0000}.png", false);
+                        var filmSprites = Sprites(view.Position.x);
+                        Save(cloud, material, spriteMaterial, view, filmSprites, 1920, 1080, $"shots/{name}_film/{i:0000}.png", false);
                     }
                     Debug.Log($"[Shot] shots/{name}_film/ {frames} コマ");
                     return;
                 }
                 string tag = Arg("-tag") ?? $"{p[0]}_{p[1]}_{p[2]}";
-                Save(cloud, material, spriteMaterial, view, Sprites(pos.x), 1920, 1080, $"shots/{name}_game_{tag}.png");
+                var stillSprites = Sprites(pos.x);
+                Save(cloud, material, spriteMaterial, view, stillSprites, 1920, 1080, $"shots/{name}_game_{tag}.png");
             }
         }
 

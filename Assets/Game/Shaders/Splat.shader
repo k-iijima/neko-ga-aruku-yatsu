@@ -38,6 +38,8 @@ Shader "Window/Splat"
             SamplerState sampler_point_clamp;
             float4 _DigOrigin;       // 面の原点 x, y、升目の大きさの逆数、0
             float4 _DigZ;            // 切り取る奥行きの帯 手前, 奥、有効なら z = 1
+            float4 _Erode;           // 妄想の侵食の中心 xyz と半径（m）。半径 0 なら無効
+            float4 _ErodeParams;     // 奥行き方向の距離の倍率、いちばん粗い升目の大きさ（中心の奥行きでの m）、0、0
             float3 _CamPos;
             float4x4 _WorldToView;   // 回転だけ。行 = 右、上、前
             float4 _Intr;            // fx, fy, cx, cy（cy は下から。単位は画素）
@@ -58,6 +60,8 @@ Shader "Window/Splat"
                 float4 pos : SV_POSITION;
                 float3 local : TEXCOORD0;   // xy = ガウスの中での位置、z = 破片なら 1
                 float depth : TEXCOORD1;    // 掘った跡で切り取る粒なら視点からの奥行き、切り取らないなら 0
+                float4 toLocal : TEXCOORD2; // 画素のずれを local のずれに直す行列（2行）
+                float cell : TEXCOORD3;     // ドット絵にする粒なら升目の大きさ（中心の奥行きでの m）、しないなら 0
                 float4 color : COLOR0;
             };
 
@@ -77,6 +81,8 @@ Shader "Window/Splat"
                 o.local = 0;
                 o.color = 0;
                 o.depth = 0;
+                o.toLocal = 0;
+                o.cell = 0;
 
                 uint index = _First + id / 6;
                 SplatData s = _Splats[index];
@@ -151,13 +157,27 @@ Shader "Window/Splat"
 
                 float2 r = Extent * sqrt(float2(l1, l2));
                 r = min(r, 4096);
-                float2 px = centre + corner.x * r.x * v1 + corner.y * r.y * v2;
+
+                // 妄想の侵食: 中心に近い粒ほど粗い升目のドット絵にする。升目は 2 倍ずつなので、境目で升目がそろう
+                float cellSize = 0;
+                if (_Erode.w > 0)
+                {
+                    float3 away = (s.pos - _Erode.xyz) * float3(1, 1, _ErodeParams.x);
+                    float near = 1 - length(away) / _Erode.w;
+                    if (near > 0) cellSize = _ErodeParams.y * (near > 0.45 ? 1 : near > 0.25 ? 0.5 : 0.25);
+                }
+                float cellPx = cellSize * fx / max(_Erode.z - _CamPos.z, 0.2);
+                o.cell = cellSize;
+                o.toLocal = float4(v1 * Extent / r.x, v2 * Extent / r.y);
+                // 升目の真ん中で粒の濃さを読むので、板を升目の半分だけ外へ広げておく
+                float2 grow = (r + cellPx * 0.75) / r;
+                float2 px = centre + corner.x * r.x * grow.x * v1 + corner.y * r.y * grow.y * v2;
                 float2 ndc = px / _Target.xy * 2 - 1;
                 ndc.y *= _Target.z;
 
                 float alpha = ((s.color >> 24) & 255) / 255.0 * sqrt(max(det0 / det1, 0));
                 o.pos = float4(ndc, 0.5, 1);
-                o.local = float3(corner * Extent, 0);
+                o.local = float3(corner * Extent * grow, 0);
                 o.depth = (!moved && _DigZ.z > 0.5 && s.pos.z >= _DigZ.x && s.pos.z <= _DigZ.y) ? t.z : 0;
                 o.color = float4((s.color & 255) / 255.0, ((s.color >> 8) & 255) / 255.0, ((s.color >> 16) & 255) / 255.0, alpha);
                 return o;
@@ -175,9 +195,23 @@ Shader "Window/Splat"
                     if (cell.x >= 0 && cell.y >= 0 && cell.x < w && cell.y < h
                         && _DigTex.Sample(sampler_point_clamp, (floor(cell) + 0.5) / float2(w, h)).r > 0.5) discard;
                 }
-                float alpha = i.local.z > 0.5 ? i.color.a : min(0.999, i.color.a * exp(-0.5 * dot(i.local.xy, i.local.xy)));
+                float2 local = i.local.xy;
+                float3 rgb = i.color.rgb;
+                if (i.cell > 0)
+                {
+                    // この画素が入る升目の真ん中で、粒の濃さを読む。升目は侵食の中心（忍者の走る線）の奥行きに立てた
+                    // 1枚の面に貼り付いているので、線の上の景色と一緒に流れる（画面に貼り付いたモザイクにはならない）。
+                    // 升目を1枚の面にそろえるのは、層ごとにずれた升目が重なるとふちがぼやけるため
+                    float zr = max(_Erode.z - _CamPos.z, 0.2);
+                    float2 world = _CamPos.xy + (i.pos.xy - _Intr.zw) / _Intr.xy * zr;
+                    float2 snapped = (floor(world / i.cell) + 0.5) * i.cell;
+                    float2 shift = (snapped - world) * _Intr.xy / zr;
+                    local += float2(dot(i.toLocal.xy, shift), dot(i.toLocal.zw, shift));
+                    rgb = floor(rgb * 12 + 0.5) / 12;     // 色の段を少し減らす
+                }
+                float alpha = i.local.z > 0.5 ? i.color.a : min(0.999, i.color.a * exp(-0.5 * dot(local, local)));
                 if (alpha < 1.0 / 255.0) discard;
-                return float4(i.color.rgb * alpha, alpha);
+                return float4(rgb * alpha, alpha);
             }
             ENDHLSL
         }

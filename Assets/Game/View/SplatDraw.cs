@@ -28,6 +28,14 @@ namespace Window.View
         /// </summary>
         public Vector3 GroupPivot, GroupMove;
         public Quaternion GroupRotation;
+        /// <summary>
+        /// 妄想の侵食。ErodeCenter から ErodeRadius（m）以内の景色を、中心ほど粗いドット絵に変える。半径 0 なら無効。
+        /// ErodeDepthScale は奥行き方向の距離の倍率で、小さいほど奥と手前へ遠くまで届く。
+        /// </summary>
+        public Vector3 ErodeCenter;
+        public float ErodeRadius, ErodeDepthScale;
+        /// <summary>いちばん粗い升目の大きさ（m）。忍者のドット1つと同じにすると、景色と忍者の粗さがそろう。</summary>
+        public float ErodeCell;
 
         /// <summary>真横（+Z）を水平に見る、ゲームの視点。</summary>
         public static SplatView Level(Vector3 position, float horizontalFovDeg, int width, int height)
@@ -98,6 +106,8 @@ namespace Window.View
         static readonly int GroundY = Shader.PropertyToID("_GroundY");
         static readonly int Cell = Shader.PropertyToID("_Cell");
         static readonly int VoidOrigin = Shader.PropertyToID("_VoidOrigin");
+        static readonly int Erode = Shader.PropertyToID("_Erode");
+        static readonly int ErodeParams = Shader.PropertyToID("_ErodeParams");
         static readonly int GroupRot = Shader.PropertyToID("_GroupRot");
         static readonly int GroupPivot = Shader.PropertyToID("_GroupPivot");
         static readonly int GroupMove = Shader.PropertyToID("_GroupMove");
@@ -153,6 +163,8 @@ namespace Window.View
             SplatBlock.SetMatrix(GroupRot, Matrix4x4.Rotate(rot));
             SplatBlock.SetVector(GroupPivot, view.GroupPivot);
             SplatBlock.SetVector(GroupMove, view.GroupMove);
+            SplatBlock.SetVector(Erode, new Vector4(view.ErodeCenter.x, view.ErodeCenter.y, view.ErodeCenter.z, view.ErodeRadius));
+            SplatBlock.SetVector(ErodeParams, new Vector4(view.ErodeDepthScale, Mathf.Max(view.ErodeCell, 0.001f), 0f, 0f));
             SplatBlock.SetBuffer(State, cloud.State);
             SplatBlock.SetFloat(Now, view.Now);
             SplatBlock.SetVector(BreakPush, view.BreakPush);
