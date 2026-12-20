@@ -25,12 +25,19 @@ Shader "Window/Splat"
             };
 
             StructuredBuffer<SplatData> _Splats;
-            StructuredBuffer<float> _State;   // 壊れた時刻（秒）。壊れていなければ大きな値
+            StructuredBuffer<float> _State;   // 壊れた時刻（秒）。壊れていなければ大きな値。-1 は「動かす物」の粒
+            float4x4 _GroupRot;      // 動かす物の回転
+            float3 _GroupPivot;      // 回転の中心
+            float3 _GroupMove;       // 動かす量（m）
             float _Now;
             float3 _BreakPush;       // 壊れた破片が持っていかれる速さ（m/s）。忍者の進む向き
             float _BreakSpread;      // 破片が散る速さ（m/s）
             float _BreakLife;        // 破片が消えるまで（秒）
             float _BreakPixel;       // 破片の1粒の大きさ（画素）。ドット絵に合わせる
+            Texture2D _DigTex;       // 掘った升目（DigMask）。面は x と高さ
+            SamplerState sampler_point_clamp;
+            float4 _DigOrigin;       // 面の原点 x, y、升目の大きさの逆数、0
+            float4 _DigZ;            // 切り取る奥行きの帯 手前, 奥、有効なら z = 1
             float3 _CamPos;
             float4x4 _WorldToView;   // 回転だけ。行 = 右、上、前
             float4 _Intr;            // fx, fy, cx, cy（cy は下から。単位は画素）
@@ -50,6 +57,7 @@ Shader "Window/Splat"
             {
                 float4 pos : SV_POSITION;
                 float3 local : TEXCOORD0;   // xy = ガウスの中での位置、z = 破片なら 1
+                float depth : TEXCOORD1;    // 掘った跡で切り取る粒なら視点からの奥行き、切り取らないなら 0
                 float4 color : COLOR0;
             };
 
@@ -68,13 +76,20 @@ Shader "Window/Splat"
                 o.pos = float4(0, 0, 2, 1);   // 見えない所。捨てるときはこのまま返す
                 o.local = 0;
                 o.color = 0;
+                o.depth = 0;
 
                 uint index = _First + id / 6;
                 SplatData s = _Splats[index];
                 float2 corner = Corners[id % 6];
                 float3x3 w = (float3x3)_WorldToView;
 
-                float age = _Now - _State[index];
+                // 粒のかたまりを1つの物として動かす。位置は回して足し、広がり（共分散）は回す
+                float state = _State[index];
+                bool moved = state < -0.5;
+                float3x3 groupRot = (float3x3)_GroupRot;
+                if (moved) s.pos = _GroupPivot + mul(groupRot, s.pos - _GroupPivot) + _GroupMove;
+
+                float age = moved ? -1 : _Now - state;
                 if (age > 0)
                 {
                     // 壊れた物は、景色の粒をやめて、ドット絵の四角い破片として飛ぶ
@@ -111,6 +126,7 @@ Shader "Window/Splat"
                     s.covA.x, s.covA.y, s.covA.z,
                     s.covA.y, s.covB.x, s.covB.y,
                     s.covA.z, s.covB.y, s.covB.z);
+                if (moved) sigma = mul(groupRot, mul(sigma, transpose(groupRot)));
                 float3x3 j = float3x3(
                     fx / t.z, 0, -fx * txy.x / (t.z * t.z),
                     0, fy / t.z, -fy * txy.y / (t.z * t.z),
@@ -142,12 +158,23 @@ Shader "Window/Splat"
                 float alpha = ((s.color >> 24) & 255) / 255.0 * sqrt(max(det0 / det1, 0));
                 o.pos = float4(ndc, 0.5, 1);
                 o.local = float3(corner * Extent, 0);
+                o.depth = (!moved && _DigZ.z > 0.5 && s.pos.z >= _DigZ.x && s.pos.z <= _DigZ.y) ? t.z : 0;
                 o.color = float4((s.color & 255) / 255.0, ((s.color >> 8) & 255) / 255.0, ((s.color >> 16) & 255) / 255.0, alpha);
                 return o;
             }
 
             float4 frag(v2f i) : SV_Target
             {
+                if (i.depth > 0)
+                {
+                    // この画素が、粒の奥行きの所で面のどの升目に当たるか。掘ってあれば描かない
+                    float2 world = _CamPos.xy + (i.pos.xy - _Intr.zw) / _Intr.xy * i.depth;
+                    float2 cell = (world - _DigOrigin.xy) * _DigOrigin.z;
+                    float w, h;
+                    _DigTex.GetDimensions(w, h);
+                    if (cell.x >= 0 && cell.y >= 0 && cell.x < w && cell.y < h
+                        && _DigTex.Sample(sampler_point_clamp, (floor(cell) + 0.5) / float2(w, h)).r > 0.5) discard;
+                }
                 float alpha = i.local.z > 0.5 ? i.color.a : min(0.999, i.color.a * exp(-0.5 * dot(i.local.xy, i.local.xy)));
                 if (alpha < 1.0 / 255.0) discard;
                 return float4(i.color.rgb * alpha, alpha);

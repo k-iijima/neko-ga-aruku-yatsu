@@ -19,6 +19,11 @@ namespace Window.EditorTools
     ///   -ninja "x,y,z,身長"     仮の忍者を立てる。x は画面の真ん中からのずれ、y と z は Unity の座標（m）
     ///   -film "秒,fps"          -game の位置から -kmh の速さで進みながら連続で撮る（shots/名前_film/）
     ///   -break "x,y,z,幅,高さ,奥行き,秒"   -film の途中の時刻に、箱の中を壊す（Unity の座標、m）。; で区切って複数
+    ///   -dig "y,幅,高さ,開始秒"            -film の間、忍者の x に付いて動く四角で掘り続ける。y は四角の中心
+    ///   -pit "x,幅,深さ,秒"                -film の途中の時刻に、地面に穴を掘る
+    ///   -digz "手前,奥"                    掘った跡で切り取る奥行きの帯
+    ///   -move "x,y,z,幅,高さ,奥行き,跳ねる高さ,傾き"   箱の中の粒を1つの物にして、カメラと並んで跳ねながら進ませる
+    ///   -void "奥行き,地面の高さ"          粒のない所に、ドット絵の裏側を見せる
     ///   -stage                 組み立てた場面（Assets/DevData/名前.unity）を、Unity のカメラを通して撮る
     /// </summary>
     public static class Shot
@@ -32,6 +37,9 @@ namespace Window.EditorTools
             public float[] pos;
             public float[] worldToView;
         }
+
+        static Material _voidMaterial;
+        static DigMask _dig;
 
         public static void Run()
         {
@@ -49,6 +57,7 @@ namespace Window.EditorTools
             native.Dispose();
             var material = new Material(Shader.Find("Window/Splat"));
             var spriteMaterial = new Material(Shader.Find("Window/SplatSprite"));
+            _voidMaterial = Arg("-void") != null ? new Material(Shader.Find("Window/DotVoid")) : null;
             Directory.CreateDirectory("shots");
             Debug.Log($"[Shot] {name}: {cloud.Count} 個");
 
@@ -81,6 +90,12 @@ namespace Window.EditorTools
                 float kmh = Num(Arg("-kmh") ?? "0");
                 float shutter = Num(Arg("-shutter") ?? "250");
                 view.ShutterTravel = kmh / 3.6f / shutter;
+                if (_voidMaterial != null)
+                {
+                    string[] vd = Arg("-void").Split(',');
+                    view.VoidDepth = Num(vd[0]);
+                    view.GroundHeight = Num(vd[1]);
+                }
                 string ninja = Arg("-ninja");
                 var tex = PlaceholderNinja.Create();
                 List<SplatSprite> Sprites(float camX)
@@ -113,6 +128,20 @@ namespace Window.EditorTools
                         breaks.Add((new Bounds(new Vector3(Num(v[0]), Num(v[1]), Num(v[2])), new Vector3(Num(v[3]), Num(v[4]), Num(v[5]))), Num(v[6])));
                     }
                     view.BreakPush = new Vector3(Num(Arg("-push") ?? "0"), 1.5f, 0f);
+                    string[] dig = Arg("-dig")?.Split(',');
+                    string[] pit = Arg("-pit")?.Split(',');
+                    string[] nin = ninja?.Split(',');
+                    string[] move = Arg("-move")?.Split(',');
+                    if (move != null)
+                    {
+                        var box = new Bounds(new Vector3(Num(move[0]), Num(move[1]), Num(move[2])), new Vector3(Num(move[3]), Num(move[4]), Num(move[5])));
+                        Debug.Log($"[Shot] {cloud.Group(box)} 個を1つの物にした");
+                        view.GroupPivot = new Vector3(box.center.x, box.min.y, box.center.z);
+                    }
+                    string[] digz = (Arg("-digz") ?? "0,0").Split(',');
+                    view.DigNear = Num(digz[0]);
+                    view.DigFar = Num(digz[1]);
+                    _dig = new DigMask(cloud.TrackMinX - 20f, cloud.TrackMaxX + 20f, view.GroundHeight - 3f, view.GroundHeight + 9f, 0.06f);
                     for (int i = 0; i < frames; i++)
                     {
                         view.Now = i / fps;
@@ -123,6 +152,26 @@ namespace Window.EditorTools
                             breaks.RemoveAt(k);
                         }
                         view.Position = pos + new Vector3(i * kmh / 3.6f / fps, 0f, 0f);
+                        if (move != null)
+                        {
+                            float phase = view.Now * 2.6f * Mathf.PI;
+                            view.GroupMove = new Vector3(view.Position.x - pos.x, Mathf.Abs(Mathf.Sin(phase)) * Num(move[6]), 0f);
+                            view.GroupRotation = Quaternion.Euler(0f, 0f, -Num(move[7]) + Mathf.Sin(phase * 2f) * 4f);
+                        }
+                        float zMid = 0.5f * (view.DigNear + view.DigFar), zSize = view.DigFar - view.DigNear;
+                        if (dig != null && view.Now >= Num(dig[3]))
+                        {
+                            float nx = view.Position.x + (nin != null ? Num(nin[0]) : 0f);
+                            var area = new Rect(nx - Num(dig[1]) * 0.5f, Num(dig[0]) - Num(dig[2]) * 0.5f, Num(dig[1]), Num(dig[2]));
+                            if (_dig.Dig(area) > 0)
+                                cloud.Break(new Bounds(new Vector3(area.center.x, area.center.y, zMid), new Vector3(area.width, area.height, zSize)), view.Now);
+                        }
+                        if (pit != null && view.Now >= Num(pit[3]))
+                        {
+                            var area = new Rect(Num(pit[0]) - Num(pit[1]) * 0.5f, view.GroundHeight - Num(pit[2]), Num(pit[1]), Num(pit[2]) + 0.15f);
+                            if (_dig.Dig(area) > 0)
+                                cloud.Break(new Bounds(new Vector3(area.center.x, area.center.y, zMid), new Vector3(area.width, area.height, zSize)), view.Now);
+                        }
                         Save(cloud, material, spriteMaterial, view, Sprites(view.Position.x), 1920, 1080, $"shots/{name}_film/{i:0000}.png", false);
                     }
                     Debug.Log($"[Shot] shots/{name}_film/ {frames} コマ");
@@ -138,7 +187,7 @@ namespace Window.EditorTools
         {
             var rt = SplatDraw.CreateTarget(w, h);
             var watch = System.Diagnostics.Stopwatch.StartNew();
-            SplatDraw.Render(cloud, material, spriteMaterial, rt, view, sprites);
+            SplatDraw.Render(cloud, material, spriteMaterial, rt, view, sprites, _voidMaterial, _dig);
             var prev = RenderTexture.active;
             RenderTexture.active = rt;
             var tex = new Texture2D(w, h, TextureFormat.RGBA32, false, true);

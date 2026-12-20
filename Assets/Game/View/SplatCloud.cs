@@ -38,6 +38,8 @@ namespace Window.View
         /// <summary>ガウシアンごとの「壊れた時刻」（秒）。壊れていない物は Intact。</summary>
         public GraphicsBuffer State { get; }
         public const float Intact = 1e9f;
+        /// <summary>「動かす物」の印。この粒は SplatView.Group の動きに付いていく。</summary>
+        public const float Grouped = -1f;
         public int Count { get; }
         /// <summary>撮影したカメラが通った線。高さと、窓の外向きの位置。</summary>
         public float TrackHeight { get; }
@@ -110,7 +112,12 @@ namespace Window.View
         /// 箱の中にある、まだ壊れていないガウシアンを、時刻 time に壊れたことにする。壊した数を返す。
         /// 描く側（Splat.shader）が、壊れた時刻からの経過で破片として飛ばし、消す。
         /// </summary>
-        public int Break(Bounds box, float time)
+        public int Break(Bounds box, float time) => Mark(box, time);
+
+        /// <summary>箱の中の粒を、1つの「動かす物」にまとめる。まとめた数を返す。</summary>
+        public int Group(Bounds box) => Mark(box, Grouped);
+
+        int Mark(Bounds box, float time)
         {
             int broken = 0;
             Vector3 min = box.min, max = box.max;

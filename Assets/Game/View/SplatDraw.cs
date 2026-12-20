@@ -18,6 +18,16 @@ namespace Window.View
         public float Now;
         /// <summary>破片が持っていかれる速さ（m/s）。</summary>
         public Vector3 BreakPush;
+        /// <summary>粒のない所に見せる「裏側」の面の奥行きと、地面の高さ。</summary>
+        public float VoidDepth, GroundHeight;
+        /// <summary>掘った跡で切り取る、奥行きの帯。</summary>
+        public float DigNear, DigFar;
+        /// <summary>
+        /// 「動かす物」（SplatCloud.Group）の今の動き。Pivot を中心に GroupRotation で回し、GroupMove だけずらす。
+        /// 粒の並び順は変えないので、奥行きを大きく変える動きや、縦軸まわりの回転では前後が乱れる。
+        /// </summary>
+        public Vector3 GroupPivot, GroupMove;
+        public Quaternion GroupRotation;
 
         /// <summary>真横（+Z）を水平に見る、ゲームの視点。</summary>
         public static SplatView Level(Vector3 position, float horizontalFovDeg, int width, int height)
@@ -83,13 +93,26 @@ namespace Window.View
 
         static readonly MaterialPropertyBlock SplatBlock = new MaterialPropertyBlock();
         static readonly MaterialPropertyBlock SpriteBlock = new MaterialPropertyBlock();
+        static readonly MaterialPropertyBlock VoidBlock = new MaterialPropertyBlock();
+        static readonly int PlaneZ = Shader.PropertyToID("_PlaneZ");
+        static readonly int GroundY = Shader.PropertyToID("_GroundY");
+        static readonly int Cell = Shader.PropertyToID("_Cell");
+        static readonly int VoidOrigin = Shader.PropertyToID("_VoidOrigin");
+        static readonly int GroupRot = Shader.PropertyToID("_GroupRot");
+        static readonly int GroupPivot = Shader.PropertyToID("_GroupPivot");
+        static readonly int GroupMove = Shader.PropertyToID("_GroupMove");
+        static readonly int DigTex = Shader.PropertyToID("_DigTex");
+        static readonly int DigOrigin = Shader.PropertyToID("_DigOrigin");
+        static readonly int DigZ = Shader.PropertyToID("_DigZ");
 
         /// <summary>直前の Render で描いたガウシアンの数。</summary>
         public static int LastDrawn { get; private set; }
 
         /// <param name="sprites">奥から手前の順（Position.z の大きい順）。</param>
+        /// <param name="voidMaterial">粒のない所に見せる「裏側」（Window/DotVoid）。null なら黒。</param>
         public static void Render(SplatCloud cloud, Material splatMaterial, Material spriteMaterial,
-            RenderTexture target, in SplatView view, IReadOnlyList<SplatSprite> sprites = null)
+            RenderTexture target, in SplatView view, IReadOnlyList<SplatSprite> sprites = null, Material voidMaterial = null,
+            DigMask dig = null)
         {
             using var cmd = new CommandBuffer { name = "Splats" };
             cmd.SetRenderTarget(target);
@@ -97,12 +120,39 @@ namespace Window.View
 
             var targetSize = new Vector4(target.width, target.height, SystemInfo.graphicsUVStartsAtTop ? -1f : 1f, 0f);
             var intr = new Vector4(view.Fx, view.Fy, view.Cx, view.CyUp);
+            if (voidMaterial != null)
+            {
+                VoidBlock.SetVector(CamPos, view.Position);
+                VoidBlock.SetVector(Intr, intr);
+                VoidBlock.SetVector(Target, targetSize);
+                VoidBlock.SetFloat(PlaneZ, view.VoidDepth);
+                VoidBlock.SetFloat(GroundY, view.GroundHeight);
+                VoidBlock.SetFloat(Cell, dig != null ? dig.Cell : 0.06f);
+                VoidBlock.SetVector(VoidOrigin, dig != null ? new Vector4(dig.OriginX, dig.OriginY, 0f, 0f) : Vector4.zero);
+                cmd.DrawProcedural(Matrix4x4.identity, voidMaterial, 0, MeshTopology.Triangles, 3, 1, VoidBlock);
+            }
             SplatBlock.SetBuffer(Splats, cloud.Buffer);
             SplatBlock.SetVector(CamPos, view.Position);
             SplatBlock.SetMatrix(WorldToView, view.WorldToView);
             SplatBlock.SetVector(Intr, intr);
             SplatBlock.SetVector(Target, targetSize);
             SplatBlock.SetFloat(Blur, view.ShutterTravel * view.Fx);
+            if (dig != null)
+            {
+                dig.Upload();
+                SplatBlock.SetTexture(DigTex, dig.Texture);
+                SplatBlock.SetVector(DigOrigin, new Vector4(dig.OriginX, dig.OriginY, 1f / dig.Cell, 0f));
+            }
+            else
+            {
+                SplatBlock.SetTexture(DigTex, Texture2D.blackTexture);
+            }
+            SplatBlock.SetVector(DigZ, new Vector4(view.DigNear, view.DigFar, dig != null ? 1f : 0f, 0f));
+            var rot = view.GroupRotation.x == 0f && view.GroupRotation.y == 0f && view.GroupRotation.z == 0f && view.GroupRotation.w == 0f
+                ? Quaternion.identity : view.GroupRotation;
+            SplatBlock.SetMatrix(GroupRot, Matrix4x4.Rotate(rot));
+            SplatBlock.SetVector(GroupPivot, view.GroupPivot);
+            SplatBlock.SetVector(GroupMove, view.GroupMove);
             SplatBlock.SetBuffer(State, cloud.State);
             SplatBlock.SetFloat(Now, view.Now);
             SplatBlock.SetVector(BreakPush, view.BreakPush);
