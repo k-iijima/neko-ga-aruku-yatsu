@@ -79,6 +79,17 @@ namespace Window.Tests
             Assert.AreEqual(0.4f, b.Y, 0.001f);
         }
 
+        // 高い面に跳び乗った直後、体が段の端をまたいでいる間に小さな段差をまたいでも、低い面へ落ちない
+        [Test]
+        public void StaysOnTopAfterJumpingOntoAWallWithARoughTop()
+        {
+            var t = Ground(x => x < 3f ? 0.3f : x < 3.2f ? 1.5f : 1.55f);
+            var b = new CatBody(t, 1f, 1f);
+            Run(t, b, 6f, 0.6f, () => CatPilot.Decide(t, b));
+            Assert.Greater(b.X, 4f);
+            Assert.AreEqual(1.55f, b.Y, 0.001f);
+        }
+
         [Test]
         public void PilotJumpsOntoAWall()
         {
@@ -117,6 +128,28 @@ namespace Window.Tests
             Assert.AreEqual(0.5f, b.Y, 0.001f);
         }
 
+        // 歩きの絵は、時間でなく進んだ距離で進む。速さが倍になれば、同じ時間で絵は倍進む（足がすべらない）
+        [Test]
+        public void WalkAnimationAdvancesWithDistance()
+        {
+            var t = Ground(x => 1f);
+            float Played(float speed)
+            {
+                var b = new CatBody(t, 1f, 2f);
+                var m = new CatMotion { WalkNaturalSpeed = 0.25f };
+                for (float s = 0f; s < 1f; s += Dt) b.Step(t, Dt, speed, 0f);      // 速さが落ち着くまで
+                float start = m.Time, x0 = b.X;
+                m.Advance(b, Dt);
+                start = m.Time;
+                x0 = b.X;
+                for (float s = 0f; s < 2f; s += Dt) { b.Step(t, Dt, speed, 0f); m.Advance(b, Dt); }
+                Assert.AreEqual(CatClip.Walk, m.Clip);
+                Assert.AreEqual((b.X - x0) / 0.25f, m.Time - start, 0.02f);
+                return m.Time - start;
+            }
+            Assert.AreEqual(2f, Played(0.5f) / Played(0.25f), 0.02f);
+        }
+
         [Test]
         public void MotionShowsFallThenLanding()
         {
@@ -126,7 +159,7 @@ namespace Window.Tests
             bool fell = false, landed = false;
             for (float s = 0f; s < 3f; s += Dt)
             {
-                b.Step(t, Dt, 1.4f * m.SpeedScale, 0f);
+                b.Step(t, Dt, 0.5f * m.SpeedScale, 0f);
                 m.Advance(b, Dt);
                 fell |= m.Clip == CatClip.Fall;
                 landed |= m.Clip == CatClip.Land;

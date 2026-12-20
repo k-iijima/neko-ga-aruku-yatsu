@@ -283,6 +283,7 @@ namespace Window.EditorTools
         }
 
         const float ShadowLift = 1.5f;
+        const float FootSink = 0.012f, FootBack = 0.05f;
         static Texture2D _blob;
 
         /// <summary>ふちがぼけた丸。足元を暗くするのに使う。</summary>
@@ -309,10 +310,10 @@ namespace Window.EditorTools
         sealed class Clip
         {
             public List<Texture2D> Frames = new List<Texture2D>();
-            public float Cx, Cy;
+            public float Cx, Cy, GroundPxPerFrame;
         }
 
-        [Serializable] class ClipMeta { public float cx, cy, fps; }
+        [Serializable] class ClipMeta { public float cx, cy, fps, ground_px_per_frame; }
         [Serializable] class Lane
         {
             public float x0, step;
@@ -340,6 +341,7 @@ namespace Window.EditorTools
             var meta = JsonUtility.FromJson<ClipMeta>(File.ReadAllText(folder + "/meta.json"));
             clip.Cx = meta.cx;
             clip.Cy = meta.cy;
+            clip.GroundPxPerFrame = meta.ground_px_per_frame;
             return clip;
         }
 
@@ -364,10 +366,17 @@ namespace Window.EditorTools
             float centreHeight = clips[CatClip.Walk].Cy * mpp;
             float speed = kmh / 3.6f;
             var body = new CatBody(terrain, camStart.x + catOffset, camStart.y + 3f);
-            var motion = new CatMotion();
+            // 絵を等倍（1秒24コマ）で回したときに体が進む速さ。着いている足が絵の中で後ろへ動く速さから決まる
+            var motion = new CatMotion
+            {
+                WalkNaturalSpeed = clips[CatClip.Walk].GroundPxPerFrame * mpp * 24f,
+                RunNaturalSpeed = clips[CatClip.Run].GroundPxPerFrame * mpp * 24f,
+            };
+            Debug.Log($"[Shot] 等倍での速さ: 歩き {motion.WalkNaturalSpeed:F2} m/s、走り {motion.RunNaturalSpeed:F2} m/s。車は {speed:F2} m/s");
             const int Sub = 4;
             float follow = Num(Arg("-follow") ?? "-1");
-            float centreUp = view.CyUp, shiftVelocity = 0f;
+            float centreUp = view.CyUp, shiftVelocity = 0f, centreX = view.Cx, shiftVelocityX = 0f;
+            float followX = (catOffset * view.Fx / Mathf.Max(0.5f, lane.At(camStart.x) - camStart.z) + view.Cx) / 1920f;
             var log = new System.Text.StringBuilder();
             CatClip last = CatClip.Walk;
             for (int i = 0; i < frames; i++)
@@ -400,9 +409,16 @@ namespace Window.EditorTools
                 if (follow >= 0f)
                 {
                     // ネコの体の中心が、画面の決めた高さに来るように、写す範囲を上下にずらす。急に動かすと酔うので、ばねで追う
-                    float want = follow * 1080f - view.Fy * (body.Y + centreHeight - view.Position.y) / (lineZ - view.Position.z);
-                    centreUp = i == 0 ? want : Mathf.SmoothDamp(centreUp, want, ref shiftVelocity, 0.35f, Mathf.Infinity, 1f / fps);
+                    // 跳ぶ・落ちる間は速く追う。少し先の位置を見て追うと、遅れが目立たない
+                    float ahead = body.Grounded ? 0f : body.Vy * 0.08f;
+                    float want = follow * 1080f - view.Fy * (body.Y + ahead + centreHeight - view.Position.y) / (lineZ - view.Position.z);
+                    centreUp = i == 0 ? want : Mathf.SmoothDamp(centreUp, want, ref shiftVelocity, body.Grounded ? 0.3f : 0.1f, Mathf.Infinity, 1f / fps);
                     view.CyUp = centreUp;
+                    // 横も、ネコが画面の決めた位置から外れないように追う。車は一定の速さで進むので、着地で遅れたネコは
+                    // 写す範囲のほうを寄せて画面に残す
+                    float wantX = followX * 1920f - view.Fx * (body.X - view.Position.x) / (lineZ - view.Position.z);
+                    centreX = i == 0 ? wantX : Mathf.SmoothDamp(centreX, wantX, ref shiftVelocityX, 0.25f, Mathf.Infinity, 1f / fps);
+                    view.Cx = centreX;
                 }
                 var sprites = new List<SplatSprite>();
 
@@ -431,8 +447,9 @@ namespace Window.EditorTools
                         Position = new Vector3(body.X, body.Y - 0.02f, lineZ + 0.01f), Size = new Vector2(w * 0.6f, 0.045f),
                     });
                 }
-                // 足が面に少しめり込むくらいが、接して見える
-                sprites.Add(new SplatSprite { Texture = tex, Tint = Color.white, Position = new Vector3(left + w * 0.5f, bottom - 0.006f, lineZ), Size = new Vector2(w, h) });
+                // 当たり判定の上端は、見た目の上端より 1〜2cm 高く出る（升目の刻みと、ふちの粒のにじみ）。そのぶん体を下げ、
+                // 塀の手前の面より少し奥に立たせる。こうすると、塀のふちが足の先を隠して、乗っているように見える
+                sprites.Add(new SplatSprite { Texture = tex, Tint = Color.white, Position = new Vector3(left + w * 0.5f, bottom - FootSink, lineZ + FootBack), Size = new Vector2(w, h) });
                 sprites.Sort((p, q) => q.Position.z.CompareTo(p.Position.z));
                 Save(cloud, material, spriteMaterial, view, sprites, 1920, 1080, $"shots/{name}_film/{i:0000}.png", false);
             }

@@ -6,6 +6,11 @@
         --as で出力の名前を変える。--center は、コマごとに体の重心をそろえる（位置を物理で動かすときに、絵の中の
         上下の動きと二重にならないようにする）。--centerx は横だけそろえる（足が地面に着いている動き用。
         縦までそろえると、しゃがんだときに足が浮く）。重心が絵のどこにあるかは meta.json に書く
+        --plant は、コマごとに足の下端を同じ高さにそろえる（歩きのように、いつもどれかの足が着いている動き用）
+
+くり返す動きでは、着いている足が1コマに何画素うしろへ動くか（ground_px_per_frame）も測って meta.json に書く。
+これが「この絵を1コマ進めたら、体は地面の上をどれだけ進むべきか」で、ゲームでは進んだ距離に合わせて絵を進める。
+時間で絵を進めると、足がすべる。
 
 1. 緑を抜いて背景を透明にする。
 2. くり返す動きなら、1周期を探す（似た姿勢に戻る2コマの間）。頭の1秒は止め絵からの動き出しなので使わない。
@@ -69,6 +74,28 @@ def main() -> None:
     write(out_name, frames[a:b])
 
 
+def ground_speed(loop: list) -> float:
+    """着いている足が、1コマに何画素うしろへ動くか。足の裏のあたりの横の並びを、次のコマと重ねて測る。"""
+    h, w = loop[0].shape[:2]
+    profiles = []
+    for f in loop:
+        a = f[..., 3].astype(np.float32) / 255
+        low = np.nonzero(a > 0.5)[0].max()
+        profiles.append(a[max(0, low - int(h * 0.05)):low + 1].sum(0))
+    shifts = []
+    for i, p in enumerate(profiles):
+        q = profiles[(i + 1) % len(profiles)]
+        best = (-1.0, 0)
+        for d in range(-80, 21):
+            a, b = p[max(0, -d):w - max(0, d)], q[max(0, d):w - max(0, -d)]
+            c = float((a * b).sum()) / (float(np.linalg.norm(a) * np.linalg.norm(b)) + 1e-6)
+            if c > best[0]:
+                best = (c, d)
+        shifts.append(best[1])
+    back = [-d for d in shifts if d < 0]
+    return float(np.median(back)) if back else 0.0
+
+
 def write(name: str, loop: list) -> None:
     h, w = loop[0].shape[:2]
     both, only_x = "--center" in sys.argv, "--centerx" in sys.argv
@@ -82,6 +109,13 @@ def write(name: str, loop: list) -> None:
         loop = moved
         if both:
             centre_y = h / 2
+    if "--plant" in sys.argv:
+        lows = [int(np.nonzero(f[..., 3] > 128)[0].max()) for f in loop]
+        base = max(lows)
+        loop = [cv2.warpAffine(f, np.float32([[1, 0, 0], [0, 1, base - lo]]), (w, h), flags=cv2.INTER_NEAREST,
+                               borderValue=(0, 0, 0, 0)) for f, lo in zip(loop, lows)]
+        centre_y = float(np.mean([np.nonzero(f[..., 3] > 128)[0].mean() for f in loop]))
+    speed = ground_speed(loop) if "--range" not in sys.argv else 0.0
     mask = np.max(np.stack([f[..., 3] for f in loop]), axis=0) > 24
     ys, xs = np.nonzero(mask)
     x0, x1, y0, y1 = xs.min(), xs.max() + 1, ys.min(), ys.max() + 1
@@ -94,7 +128,10 @@ def write(name: str, loop: list) -> None:
     # 重心の位置（切り出した絵の左下から、画素）。横をそろえていなければ、横は絵の真ん中とみなす
     import json
     cx = (w / 2 - x0) if (both or only_x) else (x1 - x0) / 2
-    (out / "meta.json").write_text(json.dumps({"cx": float(cx), "cy": float(y1 - centre_y), "fps": 24}), encoding="utf-8")
+    (out / "meta.json").write_text(json.dumps({"cx": float(cx), "cy": float(y1 - centre_y), "fps": 24,
+                                               "ground_px_per_frame": speed}), encoding="utf-8")
+    if speed:
+        print(f"着いている足は1コマに {speed:.1f} 画素うしろへ動く")
     print(f"{len(loop)} 枚、{x1 - x0}x{y1 - y0} -> {out}")
 
 

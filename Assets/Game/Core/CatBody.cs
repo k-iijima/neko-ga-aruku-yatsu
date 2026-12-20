@@ -89,8 +89,10 @@ namespace Window.Core
                 for (float up = t.Cell; up <= StepUp + 1e-4f; up += t.Cell)
                 {
                     if (t.SolidBox(nx - half, Y + up + 0.01f, nx + half, Y + up + height)) continue;
+                    // 通れるいちばん小さい高さだけ上がる。体の真ん中の下の地面に合わせると、段の端をまたいでいるときに
+                    // 低いほうの面まで一気に下がってしまう
                     X = nx;
-                    Y = t.GroundBelow(nx, Y + up + 0.01f);
+                    Y += up;
                     return;
                 }
                 // 立ったままでは通れなくても、体を低くすれば通れる

@@ -7,22 +7,34 @@ namespace Window.Core
     /// <summary>体の状態から、どの動きの何秒目を見せるかを決める。</summary>
     public sealed class CatMotion
     {
-        public const float RunAbove = 2.2f;          // これより速ければ走り（m/s）
+        public const float RunAbove = 0.9f;          // これより速ければ走り（m/s）
         public const float HardLanding = 0.5f;       // これより高くから落ちたら、着地の動きを見せる（m）
         public const float LandSeconds = 0.7f;
         public const float FallAfter = 0.12f;        // 跳ばずに足場を失ってから、落下の動きに変えるまで（秒）
 
+        /// <summary>
+        /// 歩きと走りの絵を、等倍で回したときに体が進む速さ（m/s）。絵の中で、着いている足が後ろへ動く速さから決まる。
+        /// 歩きと走りは、時間でなく進んだ距離で絵を進める。こうすると、着いた足が地面の上で止まって見える。
+        /// </summary>
+        public float WalkNaturalSpeed = 0.22f;
+        public float RunNaturalSpeed = 0.59f;
+
         public CatClip Clip { get; private set; } = CatClip.Walk;
-        /// <summary>くり返す動きでは通しの秒数、1回きりの動きでは 0〜1 の進み具合。</summary>
+        /// <summary>
+        /// くり返す動きでは絵の通しの秒数（歩きと走りは、進んだ距離を上の速さで割った値）、1回きりの動きでは 0〜1 の進み具合。
+        /// </summary>
         public float Time { get; private set; }
         /// <summary>着地の動きの間は足が止まる。速さに掛ける倍率。</summary>
         public float SpeedScale => _land > 0f ? 0.15f : 1f;
 
         float _land;
         bool _jumped;
+        float _lastX = float.NaN;
 
         public void Advance(CatBody body, float dt)
         {
+            float moved = float.IsNaN(_lastX) ? 0f : Math.Abs(body.X - _lastX);
+            _lastX = body.X;
             if (body.JustJumped) _jumped = true;
             if (body.JustLanded)
             {
@@ -58,6 +70,12 @@ namespace Window.Core
                     break;
                 case CatClip.Land:
                     Time = 1f - Math.Max(0f, _land) / LandSeconds;
+                    break;
+                case CatClip.Walk:
+                    Time += moved / WalkNaturalSpeed;
+                    break;
+                case CatClip.Run:
+                    Time += moved / RunNaturalSpeed;
                     break;
                 default:
                     Time += dt;

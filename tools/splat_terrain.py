@@ -22,7 +22,11 @@ SPLAT = np.dtype([("pos", "<f4", 3), ("cov_a", "<f4", 3), ("cov_b", "<f4", 3), (
 MAGIC = b"WTER"
 SOLID_AT = 0.5          # 不透明度がこれ以上なら固い
 REACH = 2.5             # 粒の影響を数える範囲（σ の何倍か）
-WALL_FRONT, WALL_BACK = 0.10, 0.16   # 塀の手前の面から、手前と奥へこの距離までの粒を固いとみなす（m）。ブロック塀の厚みは 0.1〜0.15m
+# 塀の手前の面から、手前と奥へこの距離までの粒を固いとみなす（m）。ブロック塀の厚みは 0.1〜0.15m
+WALL_FRONT, WALL_BACK = 0.10, 0.16
+# 上端の高さだけは、手前のふち（奥へ EDGE_BACK まで）の粒で決め直す。画面に見える塀の上端は手前のふちで、
+# すぐ裏の植え込みや奥のふちの粒まで数えると、上端が見た目より数cm高く出て、ネコが浮いて見える
+EDGE_BACK = 0.05
 LEVEL = 0.10            # 上端のへこみのうち、粒のむらとみなして埋める深さ（m）
 TALL = 0.12             # 塀のふつうの高さより、これ以上高い物は足場にしない（m）
 
@@ -92,6 +96,8 @@ def main() -> None:
     thin &= ~leafy
     acc = opacity_grid(p[thin], a[thin], cxx[thin], cxy[thin], cyy[thin], ox, oy, cols, rows, cell)
     solid = acc >= SOLID_AT
+    edge = thin & (p[:, 2] < lane_at + EDGE_BACK)
+    front = opacity_grid(p[edge], a[edge], cxx[edge], cxy[edge], cyy[edge], ox, oy, cols, rows, cell) >= SOLID_AT
     # ごま粒のような孤立した升目と、小さな穴をならす
     k = max(2, int(round(0.05 / cell)))
     solid = cv2.morphologyEx(solid.astype(np.uint8), cv2.MORPH_OPEN, np.ones((k, k), np.uint8))
@@ -101,13 +107,20 @@ def main() -> None:
     # 幅 0.4m より細く突き出た物（塀のすぐ裏の木の幹、電柱、支柱）は足場にしない。ネコはその手前を通る
     narrow = int(round(0.4 / cell)) | 1
     solid = cv2.morphologyEx(solid, cv2.MORPH_OPEN, np.ones((1, narrow), np.uint8))
-    # 塀の上端は本来まっすぐ。粒のむらで数cm上下するので、まわり（幅 1.5m）のいちばん高い所との差が LEVEL より
-    # 小さいへこみだけを埋める。深いへこみ（一段低い塀、通路、路地）は実際の形なので残す
+    # 手前のふちの上端が、全体の上端より少しだけ（LEVEL 未満）低い列は、手前のふちの高さまで削る
     top_row = np.where(solid.any(0), rows - np.argmax(solid[::-1], axis=0), 0)
-    wide = int(round(1.5 / cell)) | 1
-    local = cv2.dilate(top_row.astype(np.float32).reshape(1, -1), np.ones((1, wide), np.uint8)).ravel().astype(int)
-    for c in np.flatnonzero((local > top_row) & ((local - top_row) * cell < LEVEL)):
-        solid[top_row[c]:local[c], c] = 1
+    front_row = np.where(front.any(0), rows - np.argmax(front[::-1], axis=0), 0)
+    for c in np.flatnonzero((front_row < top_row) & ((top_row - front_row) * cell < LEVEL)):
+        solid[front_row[c]:, c] = 0
+    # 塀の上端は本来まっすぐ。粒のむらで数cm上下するので、上端の高さを横 1m の中央値でならす。
+    # 中央値なので、一段低い塀や通路のような段差はそのまま残り、高いほうへも低いほうへも偏らない
+    top_row = np.where(solid.any(0), rows - np.argmax(solid[::-1], axis=0), 0)
+    wide = int(round(1.0 / cell)) | 1
+    pad = np.pad(top_row, wide // 2, mode="edge")
+    level = np.median(np.lib.stride_tricks.sliding_window_view(pad, wide), axis=1).astype(int)
+    for c in np.flatnonzero((level != top_row) & (np.abs(level - top_row) * cell < LEVEL)):
+        solid[:level[c], c] = 1
+        solid[level[c]:, c] = 0
     # 塀のふつうの高さより TALL 以上高い物は足場にしない。塀のすぐ裏の太い幹や建物の角が、塀の厚みの中に
     # 入り込んで塔のように残るため。ふつうより高い塀が実際にある場面では、この上限を見直す
     top_row = np.where(solid.any(0), rows - np.argmax(solid[::-1], axis=0), 0)

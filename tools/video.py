@@ -56,8 +56,8 @@ def main() -> int:
         art = art.resize((round(art.width * scale), round(art.height * scale)), Image.LANCZOS)
         canvas.alpha_composite(art, ((1280 - art.width) // 2, (720 - art.height) // 2))
     else:
-        # 景色: 絵をそのまま最初の1コマにする
-        canvas = art.resize((1280, 720), Image.LANCZOS)
+        # 景色: 絵をそのまま最初の1コマにする。縦長（"aspect": "9:16"）にもできる
+        canvas = art.resize((720, 1280) if entry.get("aspect") == "9:16" else (1280, 720), Image.LANCZOS)
     buf = io.BytesIO()
     canvas.convert("RGB").save(buf, "PNG")
     (ROOT / "data" / "video").mkdir(parents=True, exist_ok=True)
@@ -72,7 +72,7 @@ def main() -> int:
             {"type": "text", "text": entry["prompt"]},
         ],
         "generation_config": {"video_config": {"task": "image_to_video"}},
-        "response_format": {"type": "video", "aspect_ratio": "16:9", "resolution": entry["resolution"],
+        "response_format": {"type": "video", "aspect_ratio": entry.get("aspect", "16:9"), "resolution": entry["resolution"],
                             "duration": entry["duration"]},
     }
     execute = "--execute" in sys.argv
