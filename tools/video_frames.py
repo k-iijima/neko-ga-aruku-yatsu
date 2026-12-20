@@ -27,6 +27,8 @@
         --large は、--steady で、最後のコマの大きさに合わせる（遠くから近づいてくる動き用）
         --match-end は、--match の大きさ合わせを、最後の数コマ（立った姿勢）で行う。座った姿勢から始まる動き用
         --grow 60-94 は、--ends の大きさの直しを、空中のコマ（60〜93）を除いた3次の曲線で行う。跳ぶ動き用
+        --stand <動きの名前> は、始めと終わりの立った姿勢の背中の高さを、その動き（歩き）と同じ実寸に合わせる。
+        --match（面積で合わせる）より正確。始めと終わりがどちらも立った姿勢の動きに使う
         --forward は、--feet の通り道で、体が後ろへ戻らないようにする
         --pace 4-36:4 は、その範囲のコマを4つに1つだけ使う（構える前の、立って見ている間を早送りにする）
         --ends は、--steady の大きさの直しを、始めと終わりの数コマの大きさを結ぶ線で行う（どちらも立った姿勢のとき）
@@ -157,6 +159,19 @@ def ground_speed(loop: list) -> float:
     return float(np.median(back)) if back else 0.0
 
 
+def back_height(frame: np.ndarray) -> float:
+    """立っているネコの、足の裏から背中の上端までの高さ（画素）。体の真ん中あたりの列で測る。
+
+    輪郭の面積は、しっぽの位置や脚の開き方で 1〜2割変わるので、大きさの物差しにならない。背中の高さは、
+    立っているか歩いているかぎり、ほとんど変わらない（歩きの絵で 220mm、止まっている絵で 218mm）。
+    """
+    a = frame[..., 3] > 128
+    ys, xs = np.nonzero(a)
+    cx = int(xs.mean())
+    tops = [np.nonzero(a[:, c])[0].min() for c in range(cx - 15, cx + 16) if 0 <= c < a.shape[1] and a[:, c].any()]
+    return float(ys.max() - np.median(tops))
+
+
 def write(name: str, loop: list, numbers: list = None) -> None:
     numbers = numbers or list(range(len(loop)))
     h, w = loop[0].shape[:2]
@@ -186,6 +201,18 @@ def write(name: str, loop: list, numbers: list = None) -> None:
             # 遠くから近づいてくる動き。小さく映った最初のコマに合わせると全体が粗くなるので、大きく映った最後のコマに合わせる
             zoom = fit[-1] / fit
         print(f"大きさの直し: 最初のコマを {zoom[0]:.2f} 倍、最後のコマを {zoom[-1]:.2f} 倍にする")
+    stand_scale = None
+    if "--stand" in sys.argv:
+        # 始めと終わりの立った姿勢で、背中の高さが同じになるように大きさを直し、その高さを歩きの絵と同じ実寸にする
+        import json as _json
+        ref = ROOT / "Assets" / "Generated" / "animation" / sys.argv[sys.argv.index("--stand") + 1]
+        ref_scale = _json.loads((ref / "meta.json").read_text(encoding="utf-8")).get("mpp_scale", 1.0)
+        ref_back = np.median([back_height(cv2.imread(str(f), cv2.IMREAD_UNCHANGED)) for f in sorted(ref.glob("*.png"))[::4]])
+        first = float(np.median([back_height(f) * z for f, z in zip(loop[:4], zoom[:4])]))
+        last = float(np.median([back_height(f) * z for f, z in zip(loop[-4:], zoom[-4:])]))
+        zoom = zoom * np.linspace(1.0, first / last, len(loop))
+        stand_scale = float(ref_scale * ref_back / first)
+        print(f"背中の高さ: 始め {first:.0f} 画素、終わり {last:.0f} 画素（終わりを {first / last:.2f} 倍に直す）")
     calib_area = None
     if "--from" in sys.argv:
         # 大きさは範囲の最初のコマ（立った姿勢）で合わせ、絵にするのは --from のコマから。構える途中の姿勢は面積が違うので、
@@ -323,6 +350,9 @@ def write(name: str, loop: list, numbers: list = None) -> None:
     if both and not path:
         # 重心でそろえた絵は、いちばん下の足が重心から何画素下にあるかも書く（足を面に合わせて置くときに使う）
         meta["foot_px"] = [float(np.nonzero(f[..., 3] > 128)[0].max() - centre_y) for f in loop]
+    if stand_scale:
+        meta["mpp_scale"] = stand_scale
+        print(f"倍率: 1画素を基準の {stand_scale:.3f} 倍の長さとする（背中の高さを歩きに合わせた）")
     if path:
         # 各コマで、いちばん下の足が重心から何画素下にあるか。動きの始めと終わり（足が着いている間）は、重心でなく
         # この足の高さを地面に合わせる。重心で合わせると、しゃがんだ姿勢では足が地面にめり込む
