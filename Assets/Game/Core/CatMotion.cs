@@ -64,7 +64,9 @@ namespace Window.Core
         {
             float moved = float.IsNaN(_lastX) ? 0f : Math.Abs(body.X - _lastX);
             _lastX = body.X;
-            if (!Turning)
+            // 決まった動きの最中は、向きを変えない。構えている間、体の位置が数mm 前後に揺れるのを「反対へ動いた」と
+            // 読むと、絵が1コマだけ左右に裏返る
+            if (!Turning && body.Maneuver == CatManeuver.None)
             {
                 if (body.Vx > 0.05f) Facing = 1;
                 else if (body.Vx < -0.05f) Facing = -1;

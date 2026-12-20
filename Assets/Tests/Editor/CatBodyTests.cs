@@ -420,6 +420,25 @@ namespace Window.Tests
             Assert.Greater(b.X, 4f);
         }
 
+        // 決まった動きの最中は、体が少し後ろへ揺れても向きを変えない
+        [Test]
+        public void FacingIsLockedDuringAManeuver()
+        {
+            var t = Ground(x => x < 3f ? 1.5f : 1.0f);
+            var b = new CatBody(t, 2.5f, 2f);
+            var m = new CatMotion();
+            for (float s = 0f; s < 0.3f; s += Dt) { b.Step(t, Dt, 0.5f, 0f); m.Advance(b, Dt); }
+            var path = Path(1f, -0.5f);
+            path.U[1] = -0.05f;         // 動き始めに、少し後ろへ下がる道
+            Assert.IsTrue(b.Begin(CatManeuver.JumpDown, path, b.X + 0.9f, 1.0f));
+            for (float s = 0f; s < 0.5f; s += Dt)
+            {
+                b.Step(t, Dt, 0.5f, 0f);
+                m.Advance(b, Dt);
+                Assert.AreEqual(1, m.Facing);
+            }
+        }
+
         // 狭い切れ目は、降りずに跳び越す
         [Test]
         public void PilotLeapsOverANarrowGap()

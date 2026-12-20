@@ -264,6 +264,12 @@ def write(name: str, loop: list, numbers: list = None) -> None:
                 # 終わりで足が見つからなかった（足踏みなどで、止まっている足がない）。重心の高さが落ち着いた所を着地とする
                 height = path_points[:, 1]
                 back = next((i for i in range(len(height) - 1, -1, -1) if abs(height[i] - height[-3:].mean()) > 6.0), 0)
+        if "--level" in sys.argv:
+            # 同じ高さへ跳び越す動きは、歩み寄りで足が次々に入れ替わり、止まっている足では踏み切りを決めにくい。
+            # 体が、いちばん高い所の半分近くまで上がっている間を空中とする（その前の上がり始めは、後ろ足で伸び上がっている間）
+            lift = np.array(path["lift_px"])
+            high = np.nonzero(lift > 0.45 * lift.max())[0]
+            left, back = int(high[0]) + 1, int(high[-1]) - 1
         path["air_from"] = max(0, left - 1) / (len(foot) - 1)
         path["air_to"] = min(len(foot) - 1, back + 1) / (len(foot) - 1)
         print(f"足が面を離れているのは、進み具合 {path['air_from']:.2f}〜{path['air_to']:.2f}")
