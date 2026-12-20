@@ -110,6 +110,7 @@ python tools/pack_cat.py Assets/Generated/animation/cat_5p    # 実機に入れ�
 python tools/unity.py stage stage_tall -cat -startX -6.3       # 実機用の場面（Assets/DevData/stage_tall.unity）
 python tools/unity.py shot stage_tall -stage                   # その場面を Unity のカメラを通して1枚撮る
 python tools/unity.py android stage_tall                       # Builds/window-dev.apk
+python tools/deploy.py "変更点の一言"                         # Firebase App Distribution に上げる（鍵の場所は環境変数で渡す。毎回ユーザーに確かめる）
 ```
 
 動きの連番（`cat_5p_*`）の作り方は、`tools/video_frames.py` の先頭と、決定ログの「分かったこと」にある。
