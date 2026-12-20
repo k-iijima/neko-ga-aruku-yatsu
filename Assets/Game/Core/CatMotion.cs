@@ -2,7 +2,7 @@ using System;
 
 namespace Window.Core
 {
-    public enum CatClip { Walk, Run, Air, Fall, Land, Squeeze, JumpUp, JumpDown }
+    public enum CatClip { Walk, Run, Air, Fall, Land, Squeeze, JumpUp, JumpDown, Turn }
 
     /// <summary>体の状態から、どの動きの何秒目を見せるかを決める。</summary>
     public sealed class CatMotion
@@ -13,6 +13,7 @@ namespace Window.Core
         public const float HardLanding = 0.5f;       // これより高くから落ちたら、着地の動きを見せる（m）
         public const float LandSeconds = 0.7f;
         public const float FallAfter = 0.12f;        // 跳ばずに足場を失ってから、落下の動きに変えるまで（秒）
+        public const float TurnSeconds = 0.7f;       // 振り向くのにかかる秒数。実物のネコが、その場で向きを変える速さ
 
         /// <summary>
         /// 歩きと走りの絵を、等倍で回したときに体が進む速さ（m/s）。絵の中で、着いている足が後ろへ動く速さから決まる。
@@ -26,7 +27,7 @@ namespace Window.Core
         /// ほかの動きから歩きに戻るとき、歩きの1周のどこから始めるか（0〜1。動きごと）。その動きの最後の姿勢に、
         /// いちばん近い歩きの姿勢から続ける。決まった所から始めると、脚の位置が合わずに絵が跳ぶ。
         /// </summary>
-        public readonly float[] WalkEntry = new float[8];
+        public readonly float[] WalkEntry = new float[9];
         /// <summary>歩きの1周の中の、今の位置（0〜1）。</summary>
         public float WalkPhase => WalkLoopSeconds > 0f ? Time / WalkLoopSeconds % 1f : 0f;
         /// <summary>向いている向き。右が 1、左が -1。止まっている間は、最後に動いた向きのまま。</summary>
@@ -40,7 +41,21 @@ namespace Window.Core
         /// <summary>着地の動きの間は足が止まる。速さに掛ける倍率。</summary>
         public float SpeedScale => _land > 0f ? 0.15f : 1f;
 
-        float _land, _gaitHold;
+        /// <summary>振り向いている最中か。その間は体を進めない。</summary>
+        public bool Turning => _turn > 0f;
+
+        /// <summary>
+        /// その場で振り向き始める。歩きの絵のとき（止まっていても）だけ始められる。終わると、向きが反対になる。
+        /// 絵を左右に入れ替えるだけだと、体が一瞬で裏返って見える。
+        /// </summary>
+        public bool BeginTurn()
+        {
+            if (Clip != CatClip.Walk || Turning) return false;
+            _turn = TurnSeconds;
+            return true;
+        }
+
+        float _land, _gaitHold, _turn;
         bool _jumped;
         float _lastX = float.NaN;
 
@@ -48,8 +63,11 @@ namespace Window.Core
         {
             float moved = float.IsNaN(_lastX) ? 0f : Math.Abs(body.X - _lastX);
             _lastX = body.X;
-            if (body.Vx > 0.05f) Facing = 1;
-            else if (body.Vx < -0.05f) Facing = -1;
+            if (!Turning)
+            {
+                if (body.Vx > 0.05f) Facing = 1;
+                else if (body.Vx < -0.05f) Facing = -1;
+            }
             if (body.JustJumped) _jumped = true;
             if (body.JustLanded)
             {
@@ -57,8 +75,20 @@ namespace Window.Core
                 if (body.LastDrop > HardLanding) _land = LandSeconds;
             }
             CatClip next;
-            if (body.Maneuver != CatManeuver.None)
+            if (Turning && body.Grounded && body.Maneuver == CatManeuver.None)
             {
+                next = CatClip.Turn;
+                _turn -= dt;
+                if (_turn <= 0f)
+                {
+                    _turn = 0f;
+                    Facing = -Facing;
+                    next = CatClip.Walk;
+                }
+            }
+            else if (body.Maneuver != CatManeuver.None)
+            {
+                _turn = 0f;
                 next = body.Maneuver == CatManeuver.JumpUp ? CatClip.JumpUp : CatClip.JumpDown;
             }
             else if (_land > 0f && body.Grounded)
@@ -103,6 +133,9 @@ namespace Window.Core
                     break;
                 case CatClip.Land:
                     Time = 1f - Math.Max(0f, _land) / LandSeconds;
+                    break;
+                case CatClip.Turn:
+                    Time = 1f - _turn / TurnSeconds;
                     break;
                 case CatClip.JumpUp:
                 case CatClip.JumpDown:

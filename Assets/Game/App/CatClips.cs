@@ -41,13 +41,14 @@ namespace Window.App
         }
     }
 
-    /// <summary>ネコの動きひとそろい。名前は tools の出力と同じ（walk、run、air、fall、land、squeeze、jumpup、jumpdown）。</summary>
+    /// <summary>ネコの動きひとそろい。名前は tools の出力と同じ（walk、run、air、fall、land、squeeze、jumpup、jumpdown、turn）。</summary>
     public sealed class CatClips
     {
         public static readonly (CatClip clip, string name)[] Names =
         {
             (CatClip.Walk, "walk"), (CatClip.Run, "run"), (CatClip.Air, "air"), (CatClip.Fall, "fall"),
             (CatClip.Land, "land"), (CatClip.Squeeze, "squeeze"), (CatClip.JumpUp, "jumpup"), (CatClip.JumpDown, "jumpdown"),
+            (CatClip.Turn, "turn"),
         };
 
         readonly Dictionary<CatClip, CatClipData> _clips = new Dictionary<CatClip, CatClipData>();

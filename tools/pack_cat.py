@@ -2,7 +2,7 @@
 
     python tools/pack_cat.py Assets/Generated/animation/cat_5p
 
-入力は <接頭辞>_walk、_run、_air、_fall、_land、_squeeze、_jumpup、_jumpdown のフォルダ（tools/video_frames.py の出力）。
+入力は <接頭辞>_walk、_run、_air、_fall、_land、_squeeze、_jumpup、_jumpdown、_turn のフォルダ（tools/video_frames.py の出力）。
 出力は Assets/DevData/Resources/Cat/<名前>/ の絵と meta.json。
 
 絵は、画面に映る大きさに合わせて縮める。動きによって元の絵の細かさが違い（1画素 0.65〜1.6mm）、細かい物は
@@ -19,7 +19,7 @@ import cv2
 ROOT = Path(__file__).resolve().parent.parent
 BASE_MPP = 0.00065
 TARGET_MPP = 0.0011      # 塀まで約3m、横の画角40度、幅1920画素で、1画素は約1.15mm
-NAMES = ("walk", "run", "air", "fall", "land", "squeeze", "jumpup", "jumpdown")
+NAMES = ("walk", "run", "air", "fall", "land", "squeeze", "jumpup", "jumpdown", "turn")
 LENGTHS = ("cx", "cy", "ground_px_per_frame", "dx_px", "dy_px", "air_accel_px")
 
 

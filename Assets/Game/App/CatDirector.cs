@@ -106,6 +106,17 @@ namespace Window.App
                 int side = Move;
                 if (_s.MaxX > _s.MinX && ((side > 0 && Body.X >= _s.MaxX) || (side < 0 && Body.X <= _s.MinX))) side = 0;
                 bool acting = side != 0;
+                // 向きを変えるときは、その場で振り向いてから歩き出す。歩いている途中なら、足がそろう所まで歩いてから振り向く。
+                // 空中と、跳び乗る・降りるの最中は、向きを変えない
+                if (Motion.Turning) side = 0;
+                else if (side != 0 && side != Motion.Facing)
+                {
+                    acting = false;
+                    bool free = Body.Grounded && Body.Maneuver == CatManeuver.None && Motion.Clip == CatClip.Walk;
+                    if (free && (Ready(CatClip.Turn) || Body.Blocked || Mathf.Abs(Body.Vx) < 0.02f)) Motion.BeginTurn();
+                    side = free && !Motion.Turning ? Motion.Facing : 0;
+                }
+                if (Motion.Turning) acting = false;
                 // 止まるときは、片足を上げたまま固まらないように、足がそろう所まで歩いてから止まる（半周、約15cm 以内）
                 if (side == 0 && Motion.Clip == CatClip.Walk && Body.Grounded && !Body.Blocked && !Standing()) side = Motion.Facing;
                 if (_s.Autopilot && acting) CatPilot.Act(_terrain, Body, _up, _down, Ready(CatClip.JumpUp), Ready(CatClip.JumpDown), side);
@@ -171,7 +182,7 @@ namespace Window.App
         {
             var clip = _clips[Motion.Clip];
             bool path = Motion.Clip == CatClip.JumpUp || Motion.Clip == CatClip.JumpDown;
-            bool once = Motion.Clip == CatClip.Air || Motion.Clip == CatClip.Land || path;
+            bool once = Motion.Clip == CatClip.Air || Motion.Clip == CatClip.Land || Motion.Clip == CatClip.Turn || path;
             float cm = clip.Mpp(_s.Mpp);
             int n = clip.Frames.Count;
             int frame = once ? Mathf.Min(n - 1, Mathf.RoundToInt(Motion.Time * (n - 1))) : Mathf.FloorToInt(Motion.Time * clip.Fps) % n;

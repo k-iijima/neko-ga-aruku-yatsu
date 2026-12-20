@@ -20,6 +20,7 @@
         --feet は、--path の通り道を、着いている足を基準に求める（tools/foot_path.py）。足が着いている間に地面が動かない
         --from N は、大きさ合わせには範囲の最初のコマを使い、絵にするのは N コマ目からにする
         --until N は、大きさ合わせには範囲の最後のコマを使い、絵にするのは N コマ目の手前までにする
+        --height は、--ends の大きさの直しを、立った高さの増え方に沿って行う（振り向く動き用）
         --forward は、--feet の通り道で、体が後ろへ戻らないようにする
         --pace 4-36:4 は、その範囲のコマを4つに1つだけ使う（構える前の、立って見ている間を早送りにする）
         --ends は、--steady の大きさの直しを、始めと終わりの数コマの大きさを結ぶ線で行う（どちらも立った姿勢のとき）
@@ -158,6 +159,13 @@ def write(name: str, loop: list, numbers: list = None) -> None:
         if "--ends" in sys.argv:
             # 始めと終わりがどちらも立った姿勢なら、その2つの大きさを結ぶ。途中の跳ぶ姿勢は面積が変わるので当てにしない
             fit = np.linspace(size[:3].mean(), size[-3:].mean(), len(loop))
+            if "--height" in sys.argv:
+                # 途中で向きが変わる動き（振り向く）は、大きくなる速さが一定でない。立った高さ（足の裏から耳の先）は
+                # 向きが変わってもあまり変わらないので、その増え方に沿って、始めの大きさから終わりの大きさへ移す
+                tall = np.array([float(np.ptp(np.nonzero(f[..., 3] > 128)[0])) for f in loop])
+                tall = np.convolve(np.pad(tall, 2, mode="edge"), np.ones(5) / 5, mode="valid")
+                along = np.clip((tall - tall[:3].mean()) / (tall[-3:].mean() - tall[:3].mean()), 0, 1)
+                fit = size[:3].mean() + (size[-3:].mean() - size[:3].mean()) * along
         zoom = fit[0] / fit
         print(f"大きさの直し: 最後のコマを {zoom[-1]:.2f} 倍に縮める")
     calib_area = None

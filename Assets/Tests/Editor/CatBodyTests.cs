@@ -372,6 +372,27 @@ namespace Window.Tests
             Assert.AreEqual(1, m.Facing);
         }
 
+        // 振り向く間は向きを変えず、終わったら反対を向いて、決めた姿勢から歩きを続ける
+        [Test]
+        public void TurnFlipsFacingWhenItEnds()
+        {
+            var t = Ground(x => 1f);
+            var b = new CatBody(t, 5f, 2f);
+            var m = new CatMotion { WalkLoopSeconds = 1.2f };
+            m.WalkEntry[(int)CatClip.Turn] = 0.25f;
+            m.Advance(b, Dt);
+            Assert.IsTrue(m.BeginTurn());
+            Assert.IsFalse(m.BeginTurn());
+            for (float s = 0f; s < CatMotion.TurnSeconds * 0.5f; s += Dt) { b.Step(t, Dt, 0f, 0f); m.Advance(b, Dt); }
+            Assert.AreEqual(CatClip.Turn, m.Clip);
+            Assert.AreEqual(1, m.Facing);
+            Assert.AreEqual(0.5f, m.Time, 0.05f);
+            for (float s = 0f; s < CatMotion.TurnSeconds * 0.6f; s += Dt) { b.Step(t, Dt, 0f, 0f); m.Advance(b, Dt); }
+            Assert.AreEqual(CatClip.Walk, m.Clip);
+            Assert.AreEqual(-1, m.Facing);
+            Assert.AreEqual(0.25f, m.WalkPhase, 0.02f);
+        }
+
         // 狭い切れ目は、降りずに跳び越す
         [Test]
         public void PilotLeapsOverANarrowGap()
