@@ -1,0 +1,5 @@
+{
+  "name": "Window.Core",
+  "rootNamespace": "Window.Core",
+  "noEngineReferences": true
+}

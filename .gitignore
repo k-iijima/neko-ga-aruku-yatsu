@@ -1,0 +1,38 @@
+# Unity の生成物
+/[Ll]ibrary/
+/[Tt]emp/
+/[Oo]bj/
+/[Bb]uild/
+/[Bb]uilds/
+/[Ll]ogs/
+/[Uu]ser[Ss]ettings/
+/[Mm]emoryCaptures/
+/[Rr]ecordings/
+.utmp/
+.vs/
+.gradle/
+*.csproj
+*.sln
+*.suo
+*.user
+*.pdb
+*.apk
+*.aab
+*.unitypackage
+sysinfo.txt
+crashlytics-build.properties
+
+# 出力（撮った画面、参考動画から抜いた静止画）
+/shots/
+/refs/
+__pycache__/
+
+# 秘密情報（署名鍵などはフォルダの外に置く。これは保険）
+.env*
+!.env.example
+*.keystore
+*.jks
+*.p8
+*.p12
+*.pem
+*adminsdk*.json
