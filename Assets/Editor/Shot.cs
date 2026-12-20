@@ -16,6 +16,8 @@ namespace Window.EditorTools
     ///   -views "0,8,16"        学習に使わなかった写真と同じ視点で撮る（写真と並べるため）
     ///   -game "x,高さ,奥行き"   ゲームの視点（真横、水平）で撮る。高さと奥行きは撮影の線からのずれ
     ///   -kmh 80 -shutter 250   ゲームの視点での速さと露光時間（1/250秒）。ぶれの長さが決まる
+    ///   -fov 69 -shift 0       ゲームの視点の横の画角（度）と、画面を下へずらす量（画面の高さに対する割合）。
+    ///                          カメラは水平のまま、写す範囲だけを下げる（傾けないので、縦の線は傾かない）
     ///   -ninja "x,y,z,身長"     忍者を立てる。x は画面の真ん中からのずれ、y と z は Unity の座標（m）
     ///   -art ファイルかフォルダ  キャラクターの絵（PNG）。フォルダなら中の連番を走るアニメーションとして回す（-film のとき）
     ///   -artfps 12              走るアニメーションの1秒あたりのコマ数
@@ -95,7 +97,8 @@ namespace Window.EditorTools
             {
                 string[] p = game.Split(',');
                 var pos = new Vector3(Num(p[0]), cloud.TrackHeight + Num(p[1]), cloud.TrackDepth + Num(p[2]));
-                var view = SplatView.Level(pos, RoadSpec.HorizontalFovDeg, 1920, 1080);
+                var view = SplatView.Level(pos, Num(Arg("-fov") ?? RoadSpec.HorizontalFovDeg.ToString(CultureInfo.InvariantCulture)), 1920, 1080);
+                view.CyUp += Num(Arg("-shift") ?? "0") * 1080f;
                 float kmh = Num(Arg("-kmh") ?? "0");
                 float shutter = Num(Arg("-shutter") ?? "250");
                 view.ShutterTravel = kmh / 3.6f / shutter;

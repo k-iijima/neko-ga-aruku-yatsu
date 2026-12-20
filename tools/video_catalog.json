@@ -53,5 +53,12 @@
     "duration": "5s",
     "resolution": "720p",
     "prompt": "The cat slows down from its run and then simply walks to the right at a calm, relaxed, steady pace for the rest of the video, walking in place like on a treadmill. A natural real cat walk: four-beat gait, one paw lifting at a time, shoulders rolling, head gently bobbing, tail held up in a soft curve and swaying, ears forward, looking ahead with a content expression. The camera is completely locked on the cat: it follows the cat so the cat stays in the centre of the frame at the same size the whole time, seen exactly from the side, facing right. No zoom, no cuts. The background stays a perfectly flat, uniform pure green screen for the whole video: no ground, no floor line, no shadow, no objects, no scenery, no text. Photorealistic real orange tabby cat, same cat as in the image, natural anatomy and weight, real fur that moves and ripples with the motion, whiskers and tail reacting naturally. Bright even daylight, sharp, no motion blur. No sound needed."
+  },
+  "stage_lane": {
+    "reference": "data/video/stage_lane_first.png",
+    "green": false,
+    "duration": "15s",
+    "resolution": "720p",
+    "prompt": "The camera slides sideways to the right at a perfectly constant, slow speed, exactly like filming out of the side window of a car creeping straight along this narrow lane at walking pace. The camera never rotates, never tilts, never zooms and never moves forward or back: it only slides to the right, always pointing exactly sideways and perfectly level, so the top of the wall stays a horizontal line at the same height in the frame. The scenery passes from right to left with natural, physically correct parallax: the gutter and asphalt at the bottom pass fastest, the grey concrete block wall keeps running continuously and stays the same distance from the camera, and the houses, garden trees and utility poles behind it pass more slowly. Along the way the wall changes a little, as real walls do: one stretch is one block lower, there is one narrow gap between two wall sections just wide enough for a cat, and then the wall continues. New houses, trees and poles keep appearing from the right. Everything in the scene is completely static: nothing moves except the camera, no wind. Clear midday sunlight stays constant. No people, no cars, no bicycles, no animals, no text, no cuts. Sharp, steady, no motion blur, no camera shake. No sound needed."
   }
 }

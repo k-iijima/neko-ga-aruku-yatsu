@@ -25,5 +25,12 @@
     "reference": "Assets/Generated/icon/cat_5.png",
     "aspect": "1:1",
     "prompt": "This is a photograph of a real young orange tabby cat with a white chest and white paws. Make a new photograph of exactly the same cat (same fur pattern, same face, same colours), photorealistic, real fur, clear midday sunlight from the upper left, sharp focus, no motion blur. Transparent background: no ground, no shadow, no scenery, no text. New framing: a close-up of the cat's head and shoulders, seen from the side and turned slightly toward the camera (three-quarter view), facing right, with a calm neutral expression, ears upright, long white whiskers fully visible. The head fills most of the frame and nothing is cropped."
+  },
+  "stage_lane_first": {
+    "aspect": "16:9",
+    "size": "1K",
+    "background": "opaque",
+    "out": "data/video/stage_lane_first.png",
+    "prompt": "A single frame from a smartphone video filmed out of the left side window of a car creeping along a very narrow Japanese residential back lane at noon on a clear sunny day. The camera points exactly sideways, perfectly level, at child eye height. A long continuous grey concrete block wall (Japanese burokku-bei, weathered, with a flat concrete cap on top) runs perfectly parallel to the lane across the whole frame from the left edge to the right edge without any gap or gate. The wall is close to the camera, only about three and a half metres away, so the individual concrete blocks look large: about twelve blocks fit across the width of the frame and about six rows of blocks are visible. The flat top of the wall is a clean horizontal line slightly above the middle of the frame. At the very bottom of the frame, below the base of the wall, a thin strip of grey asphalt and a concrete gutter is visible. Behind and above the wall: ordinary Japanese two-storey houses with tiled roofs close behind the wall, garden trees and shrubs reaching above the wall, a concrete utility pole with power lines, and a clear blue sky. No people, no cars, no bicycles, no animals, no text, no window frame, no reflections. Sharp deep focus, natural colours, realistic and slightly imperfect like real phone footage."
   }
 }
