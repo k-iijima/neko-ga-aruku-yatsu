@@ -18,6 +18,7 @@ namespace Window.EditorTools
     ///   -kmh 80 -shutter 250   ゲームの視点での速さと露光時間（1/250秒）。ぶれの長さが決まる
     ///   -ninja "x,y,z,身長"     仮の忍者を立てる。x は画面の真ん中からのずれ、y と z は Unity の座標（m）
     ///   -film "秒,fps"          -game の位置から -kmh の速さで進みながら連続で撮る（shots/名前_film/）
+    ///   -break "x,y,z,幅,高さ,奥行き,秒"   -film の途中の時刻に、箱の中を壊す（Unity の座標、m）。; で区切って複数
     ///   -stage                 組み立てた場面（Assets/DevData/名前.unity）を、Unity のカメラを通して撮る
     /// </summary>
     public static class Shot
@@ -105,8 +106,22 @@ namespace Window.EditorTools
                     float fps = Num(f[1]);
                     int frames = Mathf.RoundToInt(Num(f[0]) * fps);
                     Directory.CreateDirectory($"shots/{name}_film");
+                    var breaks = new List<(Bounds box, float time)>();
+                    foreach (string b in (Arg("-break") ?? "").Split(';', StringSplitOptions.RemoveEmptyEntries))
+                    {
+                        string[] v = b.Split(',');
+                        breaks.Add((new Bounds(new Vector3(Num(v[0]), Num(v[1]), Num(v[2])), new Vector3(Num(v[3]), Num(v[4]), Num(v[5]))), Num(v[6])));
+                    }
+                    view.BreakPush = new Vector3(Num(Arg("-push") ?? "0"), 1.5f, 0f);
                     for (int i = 0; i < frames; i++)
                     {
+                        view.Now = i / fps;
+                        for (int k = breaks.Count - 1; k >= 0; k--)
+                        {
+                            if (breaks[k].time > view.Now) continue;
+                            Debug.Log($"[Shot] {breaks[k].time:F2} 秒: {cloud.Break(breaks[k].box, breaks[k].time)} 個を壊した");
+                            breaks.RemoveAt(k);
+                        }
                         view.Position = pos + new Vector3(i * kmh / 3.6f / fps, 0f, 0f);
                         Save(cloud, material, spriteMaterial, view, Sprites(view.Position.x), 1920, 1080, $"shots/{name}_film/{i:0000}.png", false);
                     }
@@ -137,7 +152,7 @@ namespace Window.EditorTools
                 px[i] = c;
             }
             File.WriteAllBytes(path, tex.EncodeToPNG());
-            if (log) Debug.Log($"[Shot] {path} {watch.ElapsedMilliseconds} ms");
+            if (log) Debug.Log($"[Shot] {path} {watch.ElapsedMilliseconds} ms、描いた数 {SplatDraw.LastDrawn}");
             UnityEngine.Object.DestroyImmediate(tex);
             rt.Release();
         }

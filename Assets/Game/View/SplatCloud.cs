@@ -5,11 +5,15 @@ using UnityEngine;
 
 namespace Window.View
 {
-    /// <summary>tools/splat_export.py が書いた 3DGS を、描画用のバッファに載せる。</summary>
+    /// <summary>
+    /// tools/splat_export.py が書いた 3DGS を、描画用のバッファに載せる。
+    /// ガウシアンは奥行きの薄い層に分かれ、層は奥から手前の順、層の中は x の小さい順に並んでいる。
+    /// </summary>
     public sealed class SplatCloud : IDisposable
     {
         const int HeaderSize = 64;
         const uint Magic = 0x4C505357;   // "WSPL"
+        const int Version = 2;
 
         [StructLayout(LayoutKind.Sequential)]
         struct Splat
@@ -20,15 +24,32 @@ namespace Window.View
             public uint Color;
         }
 
+        /// <summary>奥行き ZNear 以上 ZFar 未満の層。Start から Count 個。</summary>
+        [StructLayout(LayoutKind.Sequential)]
+        public struct Slab
+        {
+            public float ZNear;
+            public float ZFar;
+            public int Start;
+            public int Count;
+        }
+
         public GraphicsBuffer Buffer { get; }
+        /// <summary>ガウシアンごとの「壊れた時刻」（秒）。壊れていない物は Intact。</summary>
+        public GraphicsBuffer State { get; }
+        public const float Intact = 1e9f;
         public int Count { get; }
         /// <summary>撮影したカメラが通った線。高さと、窓の外向きの位置。</summary>
         public float TrackHeight { get; }
         public float TrackDepth { get; }
         public float TrackMinX { get; }
         public float TrackMaxX { get; }
+        /// <summary>奥から手前の順。</summary>
+        public Slab[] Slabs { get; }
 
-        readonly float[] _depths;   // 奥から手前の順（大きい順）
+        readonly float[] _xs;
+        readonly Vector2[] _yz;
+        readonly float[] _state;
 
         public SplatCloud(NativeArray<byte> data)
         {
@@ -36,35 +57,93 @@ namespace Window.View
             if (head.GetSubArray(0, 4).Reinterpret<uint>(1)[0] != Magic)
                 throw new InvalidOperationException("3DGS のファイルではない");
             var ints = head.GetSubArray(4, 8).Reinterpret<int>(1);
-            if (ints[0] != 1) throw new InvalidOperationException("3DGS のファイルの版が違う: " + ints[0]);
+            if (ints[0] != Version)
+                throw new InvalidOperationException($"3DGS のファイルの版が違う: {ints[0]}。tools/splat_export.py で書き出し直す");
             Count = ints[1];
             var floats = head.GetSubArray(12, 16).Reinterpret<float>(1);
             TrackHeight = floats[0];
             TrackDepth = floats[1];
             TrackMinX = floats[2];
             TrackMaxX = floats[3];
+            int slabCount = head.GetSubArray(28, 4).Reinterpret<int>(1)[0];
+
+            int slabBytes = slabCount * Marshal.SizeOf<Slab>();
+            Slabs = data.GetSubArray(HeaderSize, slabBytes).Reinterpret<Slab>(1).ToArray();
 
             int stride = Marshal.SizeOf<Splat>();
+            var splats = data.GetSubArray(HeaderSize + slabBytes, Count * stride).Reinterpret<Splat>(1);
             Buffer = new GraphicsBuffer(GraphicsBuffer.Target.Structured, Count, stride);
-            var splats = data.GetSubArray(HeaderSize, Count * stride).Reinterpret<Splat>(1);
             Buffer.SetData(splats);
-            _depths = new float[Count];
-            for (int i = 0; i < Count; i++) _depths[i] = splats[i].Pos.z;
+            _xs = new float[Count];
+            _yz = new Vector2[Count];
+            _state = new float[Count];
+            for (int i = 0; i < Count; i++)
+            {
+                Vector3 p = splats[i].Pos;
+                _xs[i] = p.x;
+                _yz[i] = new Vector2(p.y, p.z);
+                _state[i] = Intact;
+            }
+            State = new GraphicsBuffer(GraphicsBuffer.Target.Structured, Count, sizeof(float));
+            State.SetData(_state);
         }
 
-        /// <summary>奥行き z より奥にあるガウシアンの数。並びの先頭からこの数だけが、z に置いた物の後ろに描かれる。</summary>
-        public int CountBehind(float z)
+        /// <summary>層の中で、x が minX 以上 maxX 以下のガウシアンの範囲（全体での番号）。</summary>
+        public void Range(in Slab slab, float minX, float maxX, out int first, out int count)
         {
-            int lo = 0, hi = Count;
+            first = LowerBound(slab.Start, slab.Start + slab.Count, minX);
+            count = LowerBound(first, slab.Start + slab.Count, maxX) - first;
+        }
+
+        int LowerBound(int lo, int hi, float x)
+        {
             while (lo < hi)
             {
                 int mid = (lo + hi) / 2;
-                if (_depths[mid] > z) lo = mid + 1;
+                if (_xs[mid] < x) lo = mid + 1;
                 else hi = mid;
             }
             return lo;
         }
 
-        public void Dispose() => Buffer.Dispose();
+        /// <summary>
+        /// 箱の中にある、まだ壊れていないガウシアンを、時刻 time に壊れたことにする。壊した数を返す。
+        /// 描く側（Splat.shader）が、壊れた時刻からの経過で破片として飛ばし、消す。
+        /// </summary>
+        public int Break(Bounds box, float time)
+        {
+            int broken = 0;
+            Vector3 min = box.min, max = box.max;
+            foreach (var slab in Slabs)
+            {
+                if (slab.ZFar <= min.z || slab.ZNear > max.z) continue;
+                Range(slab, min.x, max.x, out int first, out int count);
+                int lo = -1, hi = -1;
+                for (int i = first; i < first + count; i++)
+                {
+                    Vector2 yz = _yz[i];
+                    if (_state[i] != Intact || yz.x < min.y || yz.x > max.y || yz.y < min.z || yz.y > max.z) continue;
+                    _state[i] = time;
+                    if (lo < 0) lo = i;
+                    hi = i;
+                    broken++;
+                }
+                if (lo >= 0) State.SetData(_state, lo, lo, hi - lo + 1);
+            }
+            return broken;
+        }
+
+        /// <summary>壊した物をすべて元に戻す。</summary>
+        public void Restore()
+        {
+            for (int i = 0; i < Count; i++) _state[i] = Intact;
+            State.SetData(_state);
+        }
+
+        public void Dispose()
+        {
+            Buffer.Dispose();
+            State.Dispose();
+        }
     }
 }

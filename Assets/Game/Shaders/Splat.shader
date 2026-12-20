@@ -25,6 +25,12 @@ Shader "Window/Splat"
             };
 
             StructuredBuffer<SplatData> _Splats;
+            StructuredBuffer<float> _State;   // 壊れた時刻（秒）。壊れていなければ大きな値
+            float _Now;
+            float3 _BreakPush;       // 壊れた破片が持っていかれる速さ（m/s）。忍者の進む向き
+            float _BreakSpread;      // 破片が散る速さ（m/s）
+            float _BreakLife;        // 破片が消えるまで（秒）
+            float _BreakPixel;       // 破片の1粒の大きさ（画素）。ドット絵に合わせる
             float3 _CamPos;
             float4x4 _WorldToView;   // 回転だけ。行 = 右、上、前
             float4 _Intr;            // fx, fy, cx, cy（cy は下から。単位は画素）
@@ -43,9 +49,18 @@ Shader "Window/Splat"
             struct v2f
             {
                 float4 pos : SV_POSITION;
-                float2 local : TEXCOORD0;
+                float3 local : TEXCOORD0;   // xy = ガウスの中での位置、z = 破片なら 1
                 float4 color : COLOR0;
             };
+
+            // 番号から決まる、ばらばらの向き。毎回同じ値になる
+            float3 Scatter(uint n)
+            {
+                n = (n ^ 61u) ^ (n >> 16); n *= 9u; n ^= n >> 4; n *= 0x27d4eb2du; n ^= n >> 15;
+                uint a = n * 1664525u + 1013904223u;
+                uint b = a * 1664525u + 1013904223u;
+                return float3(n & 1023u, a & 1023u, b & 1023u) / 511.5 - 1.0;
+            }
 
             v2f vert(uint id : SV_VertexID)
             {
@@ -54,9 +69,35 @@ Shader "Window/Splat"
                 o.local = 0;
                 o.color = 0;
 
-                SplatData s = _Splats[_First + id / 6];
+                uint index = _First + id / 6;
+                SplatData s = _Splats[index];
                 float2 corner = Corners[id % 6];
                 float3x3 w = (float3x3)_WorldToView;
+
+                float age = _Now - _State[index];
+                if (age > 0)
+                {
+                    // 壊れた物は、景色の粒をやめて、ドット絵の四角い破片として飛ぶ
+                    if (age > _BreakLife) return o;
+                    float3 dir = Scatter(index);
+                    float3 p = s.pos + (_BreakPush * (0.4 + 0.6 * abs(dir.z)) + dir * _BreakSpread) * age
+                        + float3(0, -4.9 * age * age, 0);
+                    float3 tb = mul(w, p - _CamPos);
+                    if (tb.z < 0.2) return o;
+                    float2 c = float2(_Intr.x * tb.x / tb.z + _Intr.z, _Intr.y * tb.y / tb.z + _Intr.w);
+                    c = (floor(c / _BreakPixel) + 0.5) * _BreakPixel;
+                    float2 q = (c + corner * _BreakPixel * 0.5) / _Target.xy * 2 - 1;
+                    q.y *= _Target.z;
+                    float fade = 1 - age / _BreakLife;
+                    // 元の粒は重なり合って1つの面を作っているので、全部を四角にすると濃すぎる。番号で間引く
+                    float keep = step(0.72, frac(index * 0.6180339887));
+                    o.pos = float4(q, 0.5, 1);
+                    o.local = float3(0, 0, 1);
+                    o.color = float4((s.color & 255) / 255.0, ((s.color >> 8) & 255) / 255.0, ((s.color >> 16) & 255) / 255.0,
+                        keep * step(0.25, fade) * step(0.3, ((s.color >> 24) & 255) / 255.0));
+                    return o;
+                }
+
                 float3 t = mul(w, s.pos - _CamPos);
                 if (t.z < 0.2) return o;
 
@@ -100,14 +141,14 @@ Shader "Window/Splat"
 
                 float alpha = ((s.color >> 24) & 255) / 255.0 * sqrt(max(det0 / det1, 0));
                 o.pos = float4(ndc, 0.5, 1);
-                o.local = corner * Extent;
+                o.local = float3(corner * Extent, 0);
                 o.color = float4((s.color & 255) / 255.0, ((s.color >> 8) & 255) / 255.0, ((s.color >> 16) & 255) / 255.0, alpha);
                 return o;
             }
 
             float4 frag(v2f i) : SV_Target
             {
-                float alpha = min(0.999, i.color.a * exp(-0.5 * dot(i.local, i.local)));
+                float alpha = i.local.z > 0.5 ? i.color.a : min(0.999, i.color.a * exp(-0.5 * dot(i.local.xy, i.local.xy)));
                 if (alpha < 1.0 / 255.0) discard;
                 return float4(i.color.rgb * alpha, alpha);
             }

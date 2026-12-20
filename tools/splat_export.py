@@ -1,13 +1,15 @@
 """学習した 3DGS（gaussians.ply）を、Unity の向き固定の表示が読む形に書き出す。
 
-    python tools/splat_export.py data/out/<名前>/gaussians.ply data/scenes/<名前>/scene.json <名前>
+    python tools/splat_export.py data/out/<名前>/gaussians.ply data/scenes/<名前>/scene.json <名前> [線の奥行き ...]
 
 出力は Assets/DevData/<名前>.bytes と <名前>.views.json。
 
 - 座標を Unity（左手系、X = 進む向き、Y = 上、Z = 窓の外）に直す。
 - 色は、ガウシアンが画面の横の真ん中に来たときの見え方で固定する（視点で変わる成分を焼く）。
-- 奥から手前の順に並べる。カメラの見る範囲が +Z の側に収まるかぎり、この順は視点が動いても変わらないので、
-  実行時に並べ替えない。
+- 奥行きで薄い層に分け、層は奥から手前の順、層の中は x の順に並べる。カメラの見る範囲が +Z の側に収まるかぎり、
+  層の順は視点が動いても変わらないので、実行時に並べ替えない。層の中が x の順なので、画面に入る範囲だけを
+  二分探索で取り出して描ける。層の中の前後は入れ替わりうるので、層は薄くする（厚さは奥行きの約1%）。
+- 忍者が走る線の奥行き（Unity の z）を渡すと、そこをちょうど層の境目にする。線の上の板が、手前の物に正しく隠れる。
 """
 import json
 import struct
@@ -18,7 +20,9 @@ import numpy as np
 from plyfile import PlyData
 
 ROOT = Path(__file__).resolve().parent.parent
-MAGIC, VERSION, HEADER_SIZE = b"WSPL", 1, 64
+MAGIC, VERSION, HEADER_SIZE = b"WSPL", 2, 64
+SLAB = np.dtype([("z_near", "<f4"), ("z_far", "<f4"), ("start", "<u4"), ("count", "<u4")])
+SLAB_NEAREST, SLAB_RATIO = 0.5, 1.01      # いちばん手前の境目（カメラの線からの距離、m）と、隣の境目との比
 SPLAT = np.dtype([("pos", "<f4", 3), ("cov_a", "<f4", 3), ("cov_b", "<f4", 3), ("color", "u1", 4)])
 P = np.array([[1, 0, 0], [0, 0, 1], [0, 1, 0]], np.float64)      # 場面 (x,y,z) -> Unity (x,z,y)
 
@@ -50,6 +54,7 @@ def eval_sh(sh: np.ndarray, d: np.ndarray) -> np.ndarray:
 
 def main() -> None:
     ply, scene_json, name = Path(sys.argv[1]), Path(sys.argv[2]), sys.argv[3]
+    lines = [float(a) for a in sys.argv[4:]]
     v = PlyData.read(str(ply))["vertex"].data
     n = len(v)
     means = np.stack([v["x"], v["y"], v["z"]], -1).astype(np.float64)
@@ -83,7 +88,17 @@ def main() -> None:
 
     keep = (opacity > 0.02) & np.isfinite(cov).all((1, 2)) & np.isfinite(pos).all(1)
     order = np.flatnonzero(keep)
-    order = order[np.argsort(-pos[order, 2], kind="stable")]
+    z = pos[order, 2]
+    steps = int(np.ceil(np.log(max(z.max() - cam_y, 1.0) / SLAB_NEAREST) / np.log(SLAB_RATIO))) + 1
+    edges = np.unique(np.concatenate([cam_y + SLAB_NEAREST * SLAB_RATIO ** np.arange(steps + 1), lines]))
+    layer = np.searchsorted(edges, z, side="right")        # 0 = いちばん手前（境目より手前の物もここ）
+    order = order[np.lexsort((pos[order, 0], -layer))]      # 層は奥から、層の中は x の小さい順
+    layer = np.searchsorted(edges, pos[order, 2], side="right")
+    ids, starts, counts = np.unique(-layer, return_index=True, return_counts=True)
+    slabs = np.zeros(len(ids), SLAB)
+    for i, (neg, start, count) in enumerate(zip(ids, starts, counts)):
+        k = -neg
+        slabs[i] = (edges[k - 1] if k > 0 else -1e9, edges[k] if k < len(edges) else 1e9, start, count)
 
     out = np.zeros(len(order), SPLAT)
     out["pos"] = pos[order]
@@ -95,8 +110,8 @@ def main() -> None:
 
     dst = ROOT / "Assets" / "DevData"
     dst.mkdir(parents=True, exist_ok=True)
-    header = MAGIC + struct.pack("<IIffff", VERSION, len(out), cam_z, cam_y, centers[:, 0].min(), centers[:, 0].max())
-    (dst / f"{name}.bytes").write_bytes(header.ljust(HEADER_SIZE, b"\0") + out.tobytes())
+    header = MAGIC + struct.pack("<IIffffI", VERSION, len(out), cam_z, cam_y, centers[:, 0].min(), centers[:, 0].max(), len(slabs))
+    (dst / f"{name}.bytes").write_bytes(header.ljust(HEADER_SIZE, b"\0") + slabs.tobytes() + out.tobytes())
 
     views = []
     for f in meta["frames"]:
@@ -109,6 +124,7 @@ def main() -> None:
                       "cx": f["cx"], "cyUp": f["h"] - f["cy"], "pos": (P @ c2w[:3, 3]).tolist(),
                       "worldToView": world_to_view.reshape(-1).tolist()})
     (dst / f"{name}.views.json").write_text(json.dumps({"views": views}), encoding="utf-8")
+    print(f"層 {len(slabs)}。", end="")
     print(f"{len(out):,} 個（元は {n:,} 個）、{(HEADER_SIZE + out.nbytes) / 1e6:.0f} MB、確認用の視点 {len(views)}。"
           f"カメラの線は 高さ {cam_z:.2f} m、奥行き {cam_y:.2f} m")
 
