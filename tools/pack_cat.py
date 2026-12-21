@@ -23,7 +23,7 @@ ROOT = Path(__file__).resolve().parent.parent
 BASE_MPP = 0.00065
 TARGET_MPP = 0.0011      # 塀まで約3m、横の画角40度、幅1920画素で、1画素は約1.15mm
 NAMES = ("walk", "run", "air", "fall", "land", "squeeze", "jumpup", "jumpdown", "turn", "idle", "jumpover", "hiss", "meow", "scramble", "slip")
-LENGTHS = ("cx", "cy", "ground_px_per_frame", "dx_px", "dy_px", "air_accel_px")
+LENGTHS = ("cx", "cy", "ground_px_per_frame", "dx_px", "dy_px", "air_accel_px", "land_px")
 
 
 def main() -> None:

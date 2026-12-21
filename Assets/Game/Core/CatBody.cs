@@ -37,6 +37,11 @@ namespace Window.Core
         /// ほとんどないので、高さを差の割合（V）では表せない。null なら使わない。
         /// </summary>
         public float[] Lift;
+        /// <summary>
+        /// よじ登る動きで、登った後に立つ所（面の角から、体の真ん中まで。m）。動画の中でネコが立った所から取る。
+        /// 0 なら決まっていない。
+        /// </summary>
+        public float LandIn;
 
         public float LiftAt(float progress)
         {

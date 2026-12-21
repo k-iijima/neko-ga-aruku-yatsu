@@ -55,7 +55,7 @@ namespace Window.App
         readonly Settings _s;
         readonly CatPath _up, _down, _over, _scramble, _slip;
         int _slipped;                                 // 届かずに落ちた向き。その向きを押し続けている間は、くり返し跳びつかない
-        const float PawOver = 0.05f, PawUp = 0.035f;  // よじ登るとき、前足の先を、面の角からどれだけ先・上に置くか（m）
+        const float NearShift = 0.22f;                // 面にしがみつく間、ネコを手前へ出す距離（m）。塀の厚み（約15cm）より大きく
         const float NoseGap = 0.015f;                 // 踏み切る前、鼻先と面の間に空けるすき間（m）
         const float PawShort = 0.12f;                 // 届かずに落ちるとき、前足の先が面の上端にどれだけ足りないか（m）
         readonly float _centreHeight;
@@ -267,6 +267,7 @@ namespace Window.App
             float w = tex.width * cm, h = tex.height * cm;
             // 左を向いているときは、絵を体の位置で左右反転する
             bool mirror = Motion.Facing < 0;
+            float forward = 0f;
             float left = mirror ? Body.X - (w - clip.Meta.cx * cm) : Body.X - clip.Meta.cx * cm;
             float bottom = air ? Body.Y + _centreHeight - clip.Meta.cy * cm : Body.Y;
             if (path && clip.Meta.foot_px != null && clip.Meta.foot_px.Length == n)
@@ -280,13 +281,14 @@ namespace Window.App
             }
             if (path && clip.Meta.anchor_px != null && clip.Meta.anchor_px.Length == n * 6 && Body.Maneuver != CatManeuver.None)
             {
-                // よじ登る・届かずに落ちる。体の決まった点を、場面の決まった点に固定して置く: 踏み切る足は立っていた所、
-                // 前足の先は面の角、着地する足は着地する所。間は混ぜる。面の高さが動画と違っても、足と前足が面からずれない
+                // よじ登る・届かずに落ちる。絵の決まった点を、場面の決まった点に固定して置く: 踏み切る前は立っていた所、
+                // 前足を掛けた後は面の角。間は混ぜる。面の高さが動画と違っても、足は床から、前足と後ろ足は面からずれない
                 float[] p = clip.Meta.anchor_px, k = clip.Meta.anchor_w;
                 int o = frame * 6, s = Body.ManeuverSide;
                 bool slip = Motion.Clip == CatClip.Slip;
-                float edgeX = Body.ManeuverEdgeX + s * (slip ? -0.01f : PawOver);
-                float edgeY = Body.ManeuverEdgeY + (slip ? -PawShort : PawUp);
+                // よじ登る絵の点は、面の角そのもの。届かずに落ちる絵の点は前足の先で、面の上端に少し足りない所に当てる
+                float edgeX = Body.ManeuverEdgeX - (slip ? s * 0.01f : 0f);
+                float edgeY = Body.ManeuverEdgeY - (slip ? PawShort : 0f);
                 // 絵の左端から点までの距離（左向きなら、反転した絵の右端から）を引いて、絵の真ん中の位置にする
                 float Centre(float worldX, float px) => worldX + s * (w * 0.5f - px * cm);
                 // 踏み切る前にしゃがむと、頭が前へ出る。面のすぐそばから始めたときは、鼻先が面の中へ入るので、その分だけ
@@ -298,10 +300,12 @@ namespace Window.App
                     float room = (Body.ManeuverEdgeX - fromX) * s - NoseGap;
                     fromX -= s * Mathf.Max(0f, nose - room);
                 }
-                float x = k[frame * 3] * Centre(fromX, p[o]) + k[frame * 3 + 1] * Centre(edgeX, p[o + 2]) + k[frame * 3 + 2] * Centre(Body.ManeuverToX, p[o + 4]);
-                bottom = k[frame * 3] * (Body.ManeuverFromY - p[o + 1] * cm) + k[frame * 3 + 1] * (edgeY - p[o + 3] * cm) + k[frame * 3 + 2] * (Body.ManeuverToY - p[o + 5] * cm);
+                float x = k[frame * 3] * Centre(fromX, p[o]) + k[frame * 3 + 1] * Centre(edgeX, p[o + 2]);
+                bottom = k[frame * 3] * (Body.ManeuverFromY - p[o + 1] * cm) + k[frame * 3 + 1] * (edgeY - p[o + 3] * cm);
                 left = x - w * 0.5f;
                 mirror = s < 0;
+                // ネコが面の手前の角にしがみついている間は、面より手前に描く（奥に描くと、面に重なる前脚と後ろ足が隠れる）
+                if (clip.Meta.near != null && clip.Meta.near.Length == n) forward = clip.Meta.near[frame] * NearShift;
             }
             float lineZ = _lane.At(Body.X);
             int first = sprites.Count;
@@ -375,7 +379,7 @@ namespace Window.App
             sprites.Add(new SplatSprite
             {
                 Texture = tex, Tint = new Color(lit, lit, lit, Mathf.Clamp01(2f * fade)), Size = size,
-                Position = new Vector3(foot.x, foot.y - FootSink, lineZ + FootBack),
+                Position = new Vector3(foot.x, foot.y - FootSink, lineZ + FootBack - forward),
             });
             if (_stuckShown > 0.01f)
             {
