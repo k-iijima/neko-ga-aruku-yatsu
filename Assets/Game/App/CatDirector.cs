@@ -52,7 +52,7 @@ namespace Window.App
         readonly LaneData _lane;
         readonly CatClips _clips;
         readonly Settings _s;
-        readonly CatPath _up, _over, _scramble, _slip;
+        readonly CatPath _up, _down, _over, _scramble, _slip;
         int _slipped;                                 // 届かずに落ちた向き。その向きを押し続けている間は、くり返し跳びつかない
         const float PawShort = 0.12f;                 // 届かずに落ちるとき、前足の先が面の上端にどれだけ足りないか（m）
         readonly float _centreHeight;
@@ -78,6 +78,7 @@ namespace Window.App
             _clips = clips;
             _s = settings;
             _up = clips[CatClip.JumpUp].Path(settings.Mpp);
+            _down = clips[CatClip.JumpDown].Path(settings.Mpp);
             _over = clips[CatClip.JumpOver].Path(settings.Mpp);
             _scramble = clips[CatClip.Scramble].Path(settings.Mpp);
             _slip = clips[CatClip.Slip].Path(settings.Mpp);
@@ -175,7 +176,7 @@ namespace Window.App
                 if (Move != _slipped) _slipped = 0;
                 if (_s.Autopilot && acting)
                 {
-                    CatPilot.Act(_terrain, Body, _up, _over, Ready(CatClip.JumpUp), Ready(CatClip.JumpOver), side, _over, Ready(CatClip.JumpOver),
+                    CatPilot.Act(_terrain, Body, _up, _down, Ready(CatClip.JumpUp), Ready(CatClip.JumpDown), side, _over, Ready(CatClip.JumpOver),
                         _scramble, _slipped == side ? null : _slip);
                     if (Body.Maneuver == CatManeuver.Slip) _slipped = side;
                 }

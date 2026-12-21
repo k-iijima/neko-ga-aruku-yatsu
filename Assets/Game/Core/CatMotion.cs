@@ -236,6 +236,7 @@ namespace Window.Core
         }
 
         public const float JumpSpeed = 3.0f;         // 人が跳ばせるときの、上向きの速さ（m/s）。高さ約46cm
+        public const float StepDown = 0.45f;         // ここまでの段は、前足を下ろして降りる。これより高い段は、跳んで降りる（m）
         public const float DropLength = 0.7f;        // 低い面へ跳んで降りる距離（m）
         public const float DropClear = 0.15f;        // 降りた先で、体の後ろの端と段の間に空ける距離（m）。後ろ足としっぽが段に重ならない
         public const float BoundLength = 0.9f;       // 平らな所で跳ぶ距離（m）
@@ -376,10 +377,21 @@ namespace Window.Core
                 float air = 2f * vy / CatBody.Gravity;
                 return body.Leap(side * (toEdge + d + half + 0.1f) / air, vy);
             }
-            // なければ、下の面へ降りる
+            // なければ、下の面へ降りる。低い段は、前足を下ろして降りる。動きの絵は、端から決まった距離に立った所から始まるので、
+            // そこまで歩いてから始める（それより近づけない所では、その場で）。降りた先では、体が段に重ならない所に立つ
+            if (down.Standoff > 0f)
+            {
+                float stepX = edge + side * Math.Max(down.LandIn, half + 0.02f);
+                float stepFloor = terrain.GroundBelow(stepX, body.Y);
+                if (body.Y - stepFloor <= StepDown)
+                {
+                    if (toEdge > Math.Max(down.Standoff, Toe + 0.02f) + 0.005f) return false;
+                    return body.Begin(CatManeuver.JumpDown, down, stepX, stepFloor, side, edge, stepFloor);
+                }
+            }
             if (over != null && over.Exact)
             {
-                // 跳び越すのと同じ動きで、端から跳んで降りる。段から離れた所に着くので、体が段に重ならない
+                // 高い段は、跳び越すのと同じ動きで、端から跳んで降りる。段から離れた所に着くので、体が段に重ならない
                 if (!overReady && ahead > -0.05f + Scan * 1.5f) return false;
                 float dropX = body.X + side * Math.Max(toEdge + half + DropClear, DropLength);
                 float floor = terrain.GroundBelow(dropX, body.Y);

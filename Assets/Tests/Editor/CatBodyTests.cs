@@ -871,5 +871,52 @@ namespace Window.Tests
             while (b.ManeuverProgress < 0.5f) b.Step(t, Dt, 0f, 0f);
             Assert.AreEqual(3f + 0.25f, b.X, 0.02f);                    // 半分の時刻で、道の 0.5² の所
         }
+
+        // 低い段を降りる動きの、確認用の通り道。端から決まった距離で始まり、段のすぐ前に着くと言っている
+        static CatPath StepDownPath()
+        {
+            var p = ExactPath();
+            p.Standoff = 0.2f;
+            p.LandIn = 0.1f;
+            return p;
+        }
+
+        [Test]
+        public void CatStepsDownALowStepAndWalksOn()
+        {
+            // 低い段は、前足を下ろして降りる。端から決まった距離で始め、段に体が重ならない所に立って、そのまま歩ける
+            var t = Ground(x => x < 5f ? 1f : 0.7f);
+            var b = new CatBody(t, 3.5f, 2f);
+            var over = ExactPath();
+            for (float s = 0f; s < 6f && b.Maneuver == CatManeuver.None; s += Dt)
+            {
+                CatPilot.Act(t, b, over, StepDownPath(), true, true, 1, over);
+                if (b.Maneuver == CatManeuver.None) b.Step(t, Dt, 0.5f, 0f);
+            }
+            Assert.AreEqual(CatManeuver.JumpDown, b.Maneuver);
+            Assert.AreEqual(4.8f, b.X, 0.03f);                           // 端から決まった距離で始める
+            Assert.AreEqual(5f, b.ManeuverEdgeX, 0.05f);
+            Run(t, b, 1.5f, 0.5f);
+            Assert.AreEqual(CatManeuver.None, b.Maneuver);
+            Assert.AreEqual(0.7f, b.Y, 0.03f);
+            Assert.GreaterOrEqual(b.X - CatBody.Width * 0.5f, 5f);       // 体が段に重ならない
+            float x = b.X;
+            Run(t, b, 0.5f, 0.5f);
+            Assert.Greater(b.X, x + 0.15f);
+        }
+
+        [Test]
+        public void CatJumpsDownAHighStepInsteadOfSteppingDown()
+        {
+            var t = Ground(x => x < 5f ? 1.5f : 0.6f);
+            var b = new CatBody(t, 3.5f, 2f);
+            var over = ExactPath();
+            for (float s = 0f; s < 6f && b.Maneuver == CatManeuver.None; s += Dt)
+            {
+                CatPilot.Act(t, b, over, StepDownPath(), true, true, 1, over);
+                if (b.Maneuver == CatManeuver.None) b.Step(t, Dt, 0.5f, 0f);
+            }
+            Assert.AreEqual(CatManeuver.JumpOver, b.Maneuver);
+        }
     }
 }
