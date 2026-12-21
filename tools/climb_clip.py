@@ -1,7 +1,7 @@
 """高い面に前足を掛ける動き（よじ登る、届かずに落ちる）の連番を作る。
 
     python tools/climb_clip.py scramble      # data/video/cat_5_climb.mp4 → Assets/Generated/animation/cat_5p_scramble
-    python tools/climb_clip.py slip          # data/video/cat_5_slip.mp4  → Assets/Generated/animation/cat_5p_slip
+    python tools/climb_clip.py slip          # data/video/cat_5_slipwall.mp4 → Assets/Generated/animation/cat_5p_slip
 
 跳び乗る・降りるの絵（tools/video_frames.py --path）は、動画の中で体が通った道ごと使う。この動きでは、それができない。
 生成した動画は、跳ぶ間にネコを 1.2〜1.8倍に拡大する（面の高さを、ネコが登れる高さに合わせてしまう）。そこで、動画は
@@ -18,10 +18,10 @@
 カメラが止まっている動画なので、点は動画の画面の上の決まった所とし、コマごとの絵の切り出し位置から、絵の中の位置を求める。
 着いている足は、動画の中で止まっているとおりに、場面でも止まる。
 
-よじ登る動画（cat_5_climb）は、青い床と青い塀を写し込んで作った（tools/climb_stage.py）。塀が絵の中にあるので、
-ぶら下がる間に腹が面に付き、後ろ足が面を押す。面の角は画面の決まった所にあり、ネコの拡大は角を中心に打ち消す
-（角を通る2つの面との接点は、角を中心に縮めてもずれない）。
-届かずに落ちる動画（cat_5_slip）は、塀のない緑の背景で作った物で、面の角の代わりに、前足の先が止まった所を使う。
+どちらの動画も、青い床と青い塀を写し込んで作った（tools/climb_stage.py）。塀が絵の中にあるので、ぶら下がる間に
+腹が面に付き、後ろ足が面を押す。面の角は画面の決まった所にあり、ネコの拡大は角を中心に打ち消す（角を通る2つの面との
+接点は、角を中心に縮めてもずれない）。届かずに落ちる動きでは、面の角を、場面の面の上端より少し下に当てる（前足が
+上端に届かない）。
 """
 import json
 import sys
@@ -31,7 +31,7 @@ import cv2
 import numpy as np
 
 from frame_morph import between, premultiply, unpremultiply
-from video_frames import back_height, key_green
+from video_frames import back_height
 
 ROOT = Path(__file__).resolve().parent.parent
 ANIM = ROOT / "Assets" / "Generated" / "animation"
@@ -44,10 +44,10 @@ FPS = 24
 # よじ登る動画は頭から使う。最初のコマは渡した止め絵（歩く姿勢）なので、歩きの絵からつながりやすい。そこから面を
 # 見上げるまでは、早回しにする
 CLIPS = {
-    "scramble": dict(video="cat_5_climb", wall=True, first=2, ground=49, flight=60, hang=134, rise=134, last=134, zoom=(40, 60),
+    "scramble": dict(video="cat_5_climb", lands=True, first=2, ground=49, flight=60, hang=134, rise=134, last=134, zoom=(40, 60),
                      speed=[(28, 3.0), (38, 2.0), (60, 1.0), (99, 1.7), (124, 1.3), (134, 1.5)]),
-    "slip": dict(video="cat_5_slip", wall=False, first=6, ground=14, flight=34, hang=52, rise=72, last=96, zoom=(12, 28),
-                 speed=[(14, 1.0), (34, 1.4), (52, 1.2), (96, 1.6)]),
+    "slip": dict(video="cat_5_slipwall", lands=False, first=2, ground=53, flight=66, hang=80, rise=104, last=132, zoom=(40, 60),
+                 speed=[(28, 3.0), (40, 2.0), (66, 1.0), (80, 1.2), (104, 2.0), (132, 1.6)]),
 }
 HANG_U, HANG_V = 0.5, 0.72      # 前足を掛けている間の、体（足元の真ん中）の位置。始点から終点までの割合
 REACH = 1.4                      # 通り道の目安にする、登る高さ（m）
@@ -97,12 +97,6 @@ def weights(c: dict, t: float) -> tuple:
     return k, 1.0 - k, 0.0
 
 
-def tip(a: np.ndarray) -> tuple:
-    """いちばん前に出ている所（前足の先）。画面の画素。"""
-    ys, xs = np.nonzero(a)
-    return float(xs.max()), float(ys[xs > xs.max() - 6].mean())
-
-
 def main() -> None:
     kind = sys.argv[1]
     c = CLIPS[kind]
@@ -113,7 +107,7 @@ def main() -> None:
         if not ok:
             break
         source.append(f)
-    raw = [(key_wall if c["wall"] else key_green)(f) for f in source]
+    raw = [key_wall(f) for f in source]
     alpha = lambda i: raw[i][..., 3] > 128
     area = np.array([float(alpha(i).sum()) ** 0.5 for i in range(len(raw))])
     area = cv2.GaussianBlur(area.reshape(-1, 1).astype(np.float32), (1, 9), 0).ravel()
@@ -144,19 +138,14 @@ def main() -> None:
     # 固定する点（動画の画面の画素）
     centre0 = float(np.nonzero(alpha(c["first"]))[1].mean())
     centre1 = float(np.nonzero(alpha(c["last"]))[1].mean())
-    if c["wall"]:
-        face, top, floor0 = wall_lines(source[0])
-        corner, floor1 = np.array([face, top]), top
-        print(f"塀: 手前の面 x={face:.0f}、上端 y={top:.0f}、床 y={floor0:.0f}（高さ {floor0 - top:.0f} 画素）")
-    else:
-        floor0 = float(np.median([np.nonzero(alpha(i))[0].max() for i in range(c["first"], c["ground"])]))
-        floor1 = float(np.median([np.nonzero(alpha(i))[0].max() for i in range(c["last"] - 6, c["last"] + 1)]))
-        corner = np.median([tip(alpha(i)) for i in range(c["flight"], c["hang"] + 1)], axis=0)
+    face, top, floor0 = wall_lines(source[0])
+    corner = np.array([face, top])
+    print(f"塀: 手前の面 x={face:.0f}、上端 y={top:.0f}、床 y={floor0:.0f}（高さ {floor0 - top:.0f} 画素）")
     middle = (c["flight"] + c["hang"]) * 0.5
 
     def points(t: float) -> np.ndarray:
         """その時刻の、立っていた所、面の角（または前足の先）、予備の点（動画の画面の画素）。"""
-        stand = (centre0, floor0) if c["wall"] or t < middle else (centre1, floor1)
+        stand = (centre0, floor0) if c["lands"] or t < middle else (centre1, floor0)
         return np.array([stand, corner, corner], np.float32)
 
     size = (1400, 1400)
@@ -218,19 +207,19 @@ def main() -> None:
         # いちばん前に出ている所（絵の左からの画素）。踏み切る前に、鼻先が面の中へ入らないようにするのに使う
         "front_px": [float(np.nonzero((f[..., 3] > 128).any(axis=0))[0].max()) for f in frames],
     }
-    if c["wall"]:
-        # 動画のネコは、塀の手前の角にしがみつく（前脚と後ろ足が、塀の面に重なって写る）。重なるコマは、場面でも
-        # 塀の面より手前に描く。重なりは、面の角から先で、上端より下にある画素で測る
-        over = np.zeros(n)
-        for i, f in enumerate(frames):
-            ys, xs = np.nonzero(f[..., 3] > 128)
-            x = (xs - anchors[1][i, 0]) * mpp
-            y = (height - 1 - ys - anchors[1][i, 1]) * mpp
-            over[i] = float(((x > 0.005) & (y < -0.005)).sum()) * mpp * mpp * w[i, 1]
-        near = (over > 2e-4).astype(np.float32).reshape(-1, 1)             # 2cm² より多く重なる
-        near = cv2.GaussianBlur(cv2.dilate(near, np.ones((13, 1), np.uint8)), (1, 13), 0).ravel()
-        meta["near"] = [float(v) for v in near]
-        print(f"塀の面に重なるコマ: {int((over > 2e-4).sum())} 枚（最大 {over.max() * 1e4:.0f} 平方cm）、最後に重なるのは {int(np.nonzero(over > 2e-4)[0].max())} コマ目")
+    # 動画のネコは、塀の手前の角にしがみつく（前脚と後ろ足が、塀の面に重なって写る）。重なるコマは、場面でも
+    # 塀の面より手前に描く。重なりは、面の角から先で、上端より下にある画素で測る
+    over = np.zeros(n)
+    for i, f in enumerate(frames):
+        ys, xs = np.nonzero(f[..., 3] > 128)
+        x = (xs - anchors[1][i, 0]) * mpp
+        y = (height - 1 - ys - anchors[1][i, 1]) * mpp
+        over[i] = float(((x > 0.005) & (y < -0.005)).sum()) * mpp * mpp * w[i, 1]
+    near = (over > 2e-4).astype(np.float32).reshape(-1, 1)             # 2cm² より多く重なる
+    near = cv2.GaussianBlur(cv2.dilate(near, np.ones((13, 1), np.uint8)), (1, 13), 0).ravel()
+    meta["near"] = [float(v) for v in near]
+    print(f"塀の面に重なるコマ: {int((over > 2e-4).sum())} 枚（最大 {over.max() * 1e4:.0f} 平方cm）、最後に重なるのは {int(np.nonzero(over > 2e-4)[0].max())} コマ目")
+    if c["lands"]:
         # 登った後に立つ所は、面の角から、最後のコマの体の真ん中まで。歩きの絵は、ここに体の真ん中を置いて続ける
         land = (centre(frames[-1]) - anchors[1][-1, 0]) * mpp
         meta.update(dx_px=0.3 / mpp, dy_px=REACH / mpp, land_px=land / mpp, air_to=progress(c["speed"][-2][0]),
@@ -254,7 +243,7 @@ def main() -> None:
         img = np.full((H, W, 3), (150, 170, 150), np.uint8)
         cv2.rectangle(img, (edge, top), (W, H), (120, 120, 120), -1)
         cv2.rectangle(img, (0, gy), (W, H), (120, 120, 120), -1)
-        hook = (edge, top) if c["wall"] else (edge - 3, top + 31)
+        hook = (edge, top) if c["lands"] else (edge - 3, top + 31)
         px = w[i, 0] * (gx - anchors[0][i, 0] * k) + w[i, 1] * (hook[0] - anchors[1][i, 0] * k)
         py = w[i, 0] * (gy + anchors[0][i, 1] * k) + w[i, 1] * (hook[1] + anchors[1][i, 1] * k)
         left, bottom = int(round(px)), int(round(py))
