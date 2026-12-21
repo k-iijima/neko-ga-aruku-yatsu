@@ -35,6 +35,8 @@ namespace Window.EditorTools
     ///   -phys "接頭辞,奥行き,画素あたりm"  -film で、ネコを物理で動かす。当たり判定は Assets/DevData/名前.terrain.bytes、
     ///                          動きは 接頭辞_walk、_run、_air、_fall、_land、_squeeze のフォルダ。跳ぶ時は確認用の操縦が決める。
     ///                          車（カメラ）は -kmh で進み、ネコは -ninja の x のずれの位置を保とうとして追いかける
+    ///   -split 0.5               実機と同じ描き方（景色を半分の解像度、板は等倍）で撮る
+    ///   -jumps "3.2,7"           -phys で、その秒に跳ぶ入力を入れる
     ///   -moves "0:1,6:0,8:-1"    -phys で、その秒から進む向きを変える（右 1、左 -1、止まる 0）。なければ右へ歩き続ける
     ///   -visitor "フォルダ,屋根x,着地x,きっかけx"   -phys で、奥の屋根から別のネコを跳び乗らせる（試作）
     ///   -hiss 3                  -phys で、その秒に声を出させる
@@ -264,12 +266,20 @@ namespace Window.EditorTools
             }
         }
 
+        static Material _blitMaterial;
+
         static void Save(SplatCloud cloud, Material material, Material spriteMaterial, in SplatView view,
             List<SplatSprite> sprites, int w, int h, string path, bool log = true)
         {
             var rt = SplatDraw.CreateTarget(w, h);
             var watch = System.Diagnostics.Stopwatch.StartNew();
-            SplatDraw.Render(cloud, material, spriteMaterial, rt, view, sprites, _voidMaterial, _dig);
+            // -split 0.5 は、実機と同じ描き方（景色をその割合の解像度で描き、板は等倍）で撮る
+            if (Arg("-split") != null)
+            {
+                if (_blitMaterial == null) _blitMaterial = new Material(Shader.Find("Window/SplatBlit")) { hideFlags = HideFlags.HideAndDontSave };
+                SplatDraw.RenderSplit(cloud, material, spriteMaterial, _blitMaterial, rt, view, sprites, Num(Arg("-split")));
+            }
+            else SplatDraw.Render(cloud, material, spriteMaterial, rt, view, sprites, _voidMaterial, _dig);
             var prev = RenderTexture.active;
             RenderTexture.active = rt;
             var tex = new Texture2D(w, h, TextureFormat.RGBA32, false, true);
@@ -362,10 +372,24 @@ namespace Window.EditorTools
             WireSet wires = Arg("-wires") != null && File.Exists($"Assets/DevData/{name}.wires.json")
                 ? new WireSet(JsonUtility.FromJson<WireData>(File.ReadAllText($"Assets/DevData/{name}.wires.json"))) : null;
             float hissAt = Num(Arg("-hiss") ?? "-1");      // -hiss 3 は、その秒に声を出させる（ふだんは鳴く。別のネコが近ければ威嚇）
+            // -jumps "3.2,7" は、その秒に跳ぶ入力を入れる。受け付けられたかを記録する
+            var jumps = new List<float>();
+            if (Arg("-jumps") != null) foreach (string j in Arg("-jumps").Split(',')) jumps.Add(Num(j));
+            int stuck = 0;
             var sprites = new List<SplatSprite>();
             for (int i = 0; i < frames; i++)
             {
                 foreach (var (time, side) in moves) if (i / fps >= time) director.Move = side;
+                while (jumps.Count > 0 && i / fps >= jumps[0])
+                {
+                    log.Append($" {director.Time:F2}s 跳ぶ入力→{(director.Jump() ? "跳んだ" : "受け付けない")}@x{director.Body.X:F1}");
+                    jumps.RemoveAt(0);
+                }
+                if (director.Stuck != stuck)
+                {
+                    stuck = director.Stuck;
+                    log.Append($" {director.Time:F2}s 行けない印{(stuck != 0 ? "出る" : "消える")}@x{director.Body.X:F1}");
+                }
                 if (hissAt >= 0f && i / fps >= hissAt)
                 {
                     director.Call();

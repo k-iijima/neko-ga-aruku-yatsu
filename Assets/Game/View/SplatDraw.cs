@@ -227,6 +227,8 @@ namespace Window.View
         }
 
         static RenderTexture _far, _near;
+        const float SplitGap = 1.0f;     // 板どうしの奥行きがこれより離れていたら、間の景色を挟む（m）
+        const int MaxSplits = 4;
         static readonly int LayerTex = Shader.PropertyToID("_LayerTex");
         static readonly int FlipY = Shader.PropertyToID("_FlipY");
 
@@ -235,7 +237,8 @@ namespace Window.View
         /// 塗る量が重さを決める（実機で、幅1920だと 31〜38ms、960だと 13ms）。景色の元の動画は 720p なので、
         /// 低い解像度で描いても細部はほとんど失わない。
         /// 板より奥の層 → 板 → 板より手前の層 の順に重ねるので、手前の物に板が隠れる関係は保たれる。
-        /// 板が複数あるときは、いちばん手前の板の奥行きで1回だけ切る（板どうしの間に景色は挟めない）。
+        /// 板は奥から手前の順に渡す。奥行きが SplitGap より離れた板は別のまとまりにして、その間の景色を挟む
+        /// （屋根の上のネコは、手前の木に隠れる）。まとまりは MaxSplits まで。1つ増えるごとに、画面全体の重ね合わせが1回増える。
         /// </summary>
         /// <param name="sceneScale">景色を描く解像度の、描画先に対する割合（0.5 なら半分）。</param>
         public static void RenderSplit(SplatCloud cloud, Material splatMaterial, Material spriteMaterial, Material blitMaterial,
@@ -256,25 +259,35 @@ namespace Window.View
             low.Cx *= sx;
             low.CyUp *= sy;
 
-            float split = float.MaxValue;
             int spriteCount = sprites?.Count ?? 0;
-            for (int i = 0; i < spriteCount; i++) split = Mathf.Min(split, sprites[i].Position.z);
-
             using var cmd = new CommandBuffer { name = "SplatsSplit" };
             float flip = SystemInfo.graphicsUVStartsAtTop ? -1f : 1f;
-            int drawn = DrawSlabs(cmd, cloud, splatMaterial, _far, low, split, float.MaxValue);
-            cmd.SetRenderTarget(target);
-            cmd.ClearRenderTarget(false, true, Color.clear);
-            Blit(cmd, blitMaterial, _far, flip);
             var targetSize = new Vector4(target.width, target.height, flip, 0f);
             var intr = new Vector4(view.Fx, view.Fy, view.Cx, view.CyUp);
-            for (int i = 0; i < spriteCount; i++) DrawSprite(cmd, spriteMaterial, sprites[i], view, intr, targetSize);
-            if (spriteCount > 0)
+            int drawn = 0, groups = 0, next = 0;
+            float farthest = float.MaxValue;
+            while (next < spriteCount)
             {
-                drawn += DrawSlabs(cmd, cloud, splatMaterial, _near, low, float.MinValue, split);
+                // 奥行きの近い板をまとめる。まとまりの数が上限に来たら、残りは全部ひとまとめにする
+                int last = next;
+                while (last + 1 < spriteCount && (groups == MaxSplits - 1 || sprites[last].Position.z - sprites[last + 1].Position.z <= SplitGap)) last++;
+                float cut = float.MaxValue;
+                for (int i = next; i <= last; i++) cut = Mathf.Min(cut, sprites[i].Position.z);
+                var layer = groups == 0 ? _far : _near;
+                drawn += DrawSlabs(cmd, cloud, splatMaterial, layer, low, cut, farthest);
                 cmd.SetRenderTarget(target);
-                Blit(cmd, blitMaterial, _near, flip);
+                if (groups == 0) cmd.ClearRenderTarget(false, true, Color.clear);
+                Blit(cmd, blitMaterial, layer, flip);
+                for (int i = next; i <= last; i++) DrawSprite(cmd, spriteMaterial, sprites[i], view, intr, targetSize);
+                farthest = cut;
+                next = last + 1;
+                groups++;
             }
+            var rest = groups == 0 ? _far : _near;
+            drawn += DrawSlabs(cmd, cloud, splatMaterial, rest, low, float.MinValue, farthest);
+            cmd.SetRenderTarget(target);
+            if (groups == 0) cmd.ClearRenderTarget(false, true, Color.clear);
+            Blit(cmd, blitMaterial, rest, flip);
             Graphics.ExecuteCommandBuffer(cmd);
             LastDrawn = drawn;
         }
@@ -297,6 +310,10 @@ namespace Window.View
             cmd.ClearRenderTarget(false, true, Color.clear);
             var block = new MaterialPropertyBlock();
             block.SetBuffer(Splats, cloud.Buffer);
+            bool grain = view.Detail != null && view.DetailStrength > 0f && view.DetailSize.x > 0f && view.DetailSize.y > 0f;
+            block.SetTexture(DetailTex, grain ? view.Detail : Texture2D.grayTexture);
+            block.SetVector(DetailParams, new Vector4(view.DetailDepth, view.DetailBand, grain ? view.DetailStrength : 0f, 0f));
+            block.SetVector(DetailTile, grain ? new Vector4(1f / view.DetailSize.x, 1f / view.DetailSize.y, 0f, 0f) : Vector4.one);
             block.SetVector(CamPos, view.Position);
             block.SetMatrix(WorldToView, view.WorldToView);
             block.SetVector(Intr, new Vector4(view.Fx, view.Fy, view.Cx, view.CyUp));

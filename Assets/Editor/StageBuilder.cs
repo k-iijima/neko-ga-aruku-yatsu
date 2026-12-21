@@ -17,7 +17,8 @@ namespace Window.EditorTools
     ///   -art ファイル         忍者の絵（Assets/Generated/icon/ の PNG）。なければ仮の絵
     ///   -cat                 ネコの場面（CatStage）を組む。当たり判定（名前.terrain.bytes）、塀の奥行き（名前.lane.json）、
     ///                        ネコの動き（Assets/DevData/Resources/Cat、tools/pack_cat.py が作る）が要る。
-    ///                        -startX、-kmh、-fov、-follow、-offset で場面の設定を変えられる
+    ///                        -startX、-kmh、-fov、-follow、-offset、-grain（塀の肌の強さ）で場面の設定を変えられる。
+    ///                        名前.detail.png、名前.wires.json、名前.roofs.json があれば、塀の肌、電線、別のネコも入れる
     /// 出力は Assets/DevData/名前.unity。
     /// </summary>
     public static class StageBuilder
@@ -49,6 +50,18 @@ namespace Window.EditorTools
                 cat.blitShader = Shader.Find("Window/SplatBlit");
                 cat.meowSound = AssetDatabase.LoadAssetAtPath<AudioClip>("Assets/Art/Audio/cat_meow.ogg");
                 cat.hissSound = AssetDatabase.LoadAssetAtPath<AudioClip>("Assets/Art/Audio/cat_hiss.ogg");
+                // 屋根の縁（tools/splat_roofs.py）があれば、別のネコを出す。絵は tools/pack_visitor.py が Resources/Visitor に置く
+                cat.roofData = AssetDatabase.LoadAssetAtPath<TextAsset>($"Assets/DevData/{name}.roofs.json");
+                // 塀の肌の模様（tools/wall_detail.py）と、描き足す電線（tools/splat_wires.py）。なければ使わない
+                cat.wallDetail = AssetDatabase.LoadAssetAtPath<Texture2D>($"Assets/DevData/{name}.detail.png");
+                var detailSize = AssetDatabase.LoadAssetAtPath<TextAsset>($"Assets/DevData/{name}.detail.json");
+                if (detailSize != null)
+                {
+                    var size = JsonUtility.FromJson<DetailSize>(detailSize.text);
+                    cat.wallDetailSize = new Vector2(size.width_m, size.height_m);
+                }
+                cat.wallDetailStrength = Num(Arg("-grain") ?? "0.5");
+                cat.wireData = AssetDatabase.LoadAssetAtPath<TextAsset>($"Assets/DevData/{name}.wires.json");
                 cat.sceneScale = Num(Arg("-scale") ?? "0.5");
                 cat.startX = Num(Arg("-startX") ?? "0");
                 cat.kmh = Num(Arg("-kmh") ?? "1.8");
@@ -82,6 +95,9 @@ namespace Window.EditorTools
             EditorSceneManager.SaveScene(scene, path);
             Debug.Log("[Stage] " + path);
         }
+
+        [Serializable]
+        sealed class DetailSize { public float width_m, height_m; }
 
         static float Num(string s) => float.Parse(s, CultureInfo.InvariantCulture);
 

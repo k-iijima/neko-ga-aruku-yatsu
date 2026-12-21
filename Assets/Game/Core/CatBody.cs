@@ -146,6 +146,22 @@ namespace Window.Core
             return true;
         }
 
+        /// <summary>
+        /// 決まった動きを、足がまだ面に着いている最初の間だけ取りやめる。歩み寄りの途中で、人が跳ぶと決めたときに使う。
+        /// 足が離れた後は、取りやめられない。
+        /// </summary>
+        public bool Cancel()
+        {
+            if (Maneuver == CatManeuver.None || ManeuverProgress >= _path.AirFrom) return false;
+            Maneuver = CatManeuver.None;
+            Grounded = true;
+            Y = _fromY;
+            Vy = 0f;
+            AirTime = 0f;
+            _peak = Y;
+            return true;
+        }
+
         /// <summary>地面から、横向きの速さも付けて跳ぶ（切れ目を跳び越すとき）。</summary>
         public bool Leap(float vx, float vy)
         {
@@ -197,7 +213,9 @@ namespace Window.Core
                 return;
             }
             float accel = (Grounded ? GroundAccel : AirAccel) * dt;
-            Vx += Math.Max(-accel, Math.Min(accel, targetSpeed - Vx));
+            // 空中では、勢いを保つ。同じ向きへ進みたいのに今のほうが速いときは、遅くしない（跳んだ距離が、押し方で縮まない）
+            bool coasting = !Grounded && Vx * targetSpeed >= 0f && Math.Abs(targetSpeed) < Math.Abs(Vx);
+            if (!coasting) Vx += Math.Max(-accel, Math.Min(accel, targetSpeed - Vx));
 
             if (jumpSpeed > 0f && Grounded)
             {

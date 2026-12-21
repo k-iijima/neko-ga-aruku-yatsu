@@ -48,6 +48,20 @@ namespace Window.App
         public float hissDelay = 0.1f;      // 威嚇を始めてから、口が開くまで（秒）。音はそこで鳴らす
         public float meowDelay = 0.4f;      // 鳴き始めてから声を出すまで（秒）。口が開くのは 0.76秒で、声は頭の 0.35秒が小さい
         public float edgeMargin = 1.5f;
+        public bool loopAtEnd = true;
+
+        [Header("塀の肌と電線（なければ使わない）")]
+        public Texture2D wallDetail;            // 塀の肌の模様（tools/wall_detail.py）
+        public Vector2 wallDetailSize = Vector2.one;   // 模様1枚の、実際の大きさ（m）
+        [Range(0f, 1f)] public float wallDetailStrength = 0.5f;
+        public TextAsset wireData;              // 描き足す電線（tools/splat_wires.py）
+
+        [Header("別のネコ（Resources の中のフォルダ。屋根の縁がなければ出さない）")]
+        public TextAsset roofData;
+        public string visitorRoot = "Visitor";
+        public float visitorRoofX = -4.0f;      // 待つ屋根の横位置
+        public float visitorWallX = -3.4f;      // 塀の上の着地点
+        public float visitorTriggerX = -5.4f;   // 主役がここを過ぎたら動き出す
 
         SplatCloud _cloud;
         TerrainGrid _terrain;
@@ -60,13 +74,15 @@ namespace Window.App
         Mesh _quadMesh;
         Camera _camera;
         float _lastViewTime = -1f;
-        bool _wasHissing, _stickJumped;
+        bool _wasHissing, _stickJumped, _jumpPressed;
         const int NoFinger = -99;
         int _stickFinger = NoFinger;
         Vector2 _stickOrigin, _stickNow;
         AudioSource _voice;
         Texture2D _hissIcon, _jumpIcon, _discIcon;
-        readonly List<SplatSprite> _sprites = new List<SplatSprite>(4);
+        readonly List<SplatSprite> _sprites = new List<SplatSprite>(96);
+        WireSet _wires;
+        static readonly Comparer<SplatSprite> FarFirst = Comparer<SplatSprite>.Create((p, q) => q.Position.z.CompareTo(p.Position.z));
 
         /// <summary>直前のコマで描いた粒の数（計測用）。</summary>
         public int Drawn { get; private set; }
@@ -77,6 +93,7 @@ namespace Window.App
             _camera = GetComponent<Camera>();
             _cloud = new SplatCloud(splatData.GetData<byte>());
             _lane = JsonUtility.FromJson<LaneData>(laneData.text);
+            _wires = wireData != null ? new WireSet(JsonUtility.FromJson<WireData>(wireData.text)) : null;
             _clips = CatClips.FromResources(clipsRoot);
             _splat = new Material(splatShader) { hideFlags = HideFlags.HideAndDontSave };
             _sprite = new Material(spriteShader) { hideFlags = HideFlags.HideAndDontSave };
@@ -133,6 +150,22 @@ namespace Window.App
                 MinX = _cloud.TrackMinX + edgeMargin, MaxX = _cloud.TrackMaxX - edgeMargin,
             });
             _lastViewTime = -1f;
+            _director.Visitor = Visitor();
+        }
+
+        /// <summary>奥の屋根で待つ別のネコ。絵か屋根の縁がなければ null（出さない）。</summary>
+        CatVisitor Visitor()
+        {
+            if (roofData == null || !Application.isPlaying) return null;
+            var roofs = JsonUtility.FromJson<RoofData>(roofData.text);
+            CatClipData sit = CatClips.Load(visitorRoot + "/sit"), drop = CatClips.Load(visitorRoot + "/drop"),
+                up = CatClips.Load(visitorRoot + "/up"), stand = CatClips.Load(visitorRoot + "/stand");
+            if (roofs.edges == null || roofs.edges.Length == 0 || sit == null || drop == null || up == null || stand == null) return null;
+            float wx = visitorWallX;
+            return new CatVisitor(sit, drop, up, stand, metersPerPixel, new CatVisitor.Plan
+            {
+                Roof = roofs.Nearest(visitorRoofX), Wall = new Vector3(wx, _terrain.GroundBelow(wx, 3f), _lane.At(wx) + 0.05f), TriggerX = visitorTriggerX,
+            });
         }
 
         void Update()
@@ -140,6 +173,12 @@ namespace Window.App
             if (!Application.isPlaying || _director == null) return;
             ReadInput();
             _director.Advance(Mathf.Min(Time.deltaTime, 0.1f));
+            // 景色はくり返さないので、右の端まで歩いて、まだ右へ進もうとしていたら、頭に戻る（仮）。右へは歩き続けられる
+            if (loopAtEnd && _director.AtEnd > 0 && _director.Move > 0 && _director.Body.Grounded && _director.Body.Maneuver == CatManeuver.None)
+            {
+                Restart();
+                return;
+            }
             // 威嚇が始まったら、口が開く頃に声を出す。絵だけ、音だけで伝えない
             bool calling = _director.Motion.Calling;
             if (calling && !_wasHissing)
@@ -165,7 +204,9 @@ namespace Window.App
             int move = 0;
             if (Input.GetKey(KeyCode.RightArrow) || Input.GetKey(KeyCode.D)) move = 1;
             else if (Input.GetKey(KeyCode.LeftArrow) || Input.GetKey(KeyCode.A)) move = -1;
-            if (Input.GetKeyDown(KeyCode.Space) || Input.GetKeyDown(KeyCode.UpArrow)) _director.Jump();
+            // 跳ぶのは、押している向きを入れた後にする（跳ぶ向きは、その向きで決まる）
+            _jumpPressed = false;
+            bool jump = Input.GetKeyDown(KeyCode.Space) || Input.GetKeyDown(KeyCode.UpArrow);
             if (Input.GetKeyDown(KeyCode.M) || Input.GetKeyDown(KeyCode.DownArrow)) _director.Call();
             if (Input.GetKeyDown(KeyCode.H)) _director.Hiss();
 
@@ -182,18 +223,22 @@ namespace Window.App
             {
                 Press(-1, Input.mousePosition, Input.GetMouseButtonDown(0), Input.GetMouseButtonUp(0));
             }
+            jump |= _jumpPressed;
             if (_stickFinger != NoFinger)
             {
                 Vector2 lean = _stickNow - _stickOrigin;
                 float dead = StickRadius() * 0.25f;
-                if (lean.x > dead) move = 1;
-                else if (lean.x < -dead) move = -1;
-                // 上へ倒したら跳ぶ。戻すまで、もう一度は跳ばない
+                // ほぼ真上に倒したときの小さな左右のぶれは、向きとして読まない（跳ぶつもりが振り向きになる）
+                bool upright = lean.y > Mathf.Abs(lean.x) * 2f;
+                if (lean.x > dead && !upright) move = 1;
+                else if (lean.x < -dead && !upright) move = -1;
+                // 上へ倒したら跳ぶ。戻すまで、もう一度は跳ばない。斜め上なら、その向きへ跳ぶ
                 bool up = lean.y > StickRadius() * 0.6f && lean.y > Mathf.Abs(lean.x);
-                if (up && !_stickJumped) _director.Jump();
+                if (up && !_stickJumped) jump = true;
                 _stickJumped = up;
             }
             _director.Move = move;
+            if (jump) _director.Jump();
         }
 
         /// <summary>1本の指（かマウス）の押し方を受ける。位置は画面の画素（左下が原点）。</summary>
@@ -203,7 +248,7 @@ namespace Window.App
             if (began)
             {
                 if (HissButton().Contains(gui)) _director.Call();
-                else if (JumpButton().Contains(gui)) _director.Jump();
+                else if (JumpButton().Contains(gui)) _jumpPressed = true;
                 else if (at.x < Screen.width * 0.5f && _stickFinger == NoFinger)
                 {
                     _stickFinger = finger;
@@ -335,8 +380,21 @@ namespace Window.App
             var view = _director.View(w, h, dt);
             view.ShutterTravel = _director.CameraSpeed / shutter;
             view.Now = _director.Time;
+            if (wallDetail != null && wallDetailStrength > 0f)
+            {
+                view.Detail = wallDetail;
+                view.DetailDepth = _lane.At(_director.Body.X);
+                view.DetailBand = 0.3f;
+                view.DetailStrength = wallDetailStrength;
+                view.DetailSize = wallDetailSize;
+            }
             _sprites.Clear();
             _director.Sprites(_sprites, view.Position.y);
+            if (_wires != null)
+            {
+                _wires.Sprites(_sprites);
+                _sprites.Sort(FarFirst);
+            }
             if (_blit != null && sceneScale < 0.999f) SplatDraw.RenderSplit(_cloud, _splat, _sprite, _blit, _target, view, _sprites, sceneScale);
             else SplatDraw.Render(_cloud, _splat, _sprite, _target, view, _sprites);
             Drawn = SplatDraw.LastDrawn;

@@ -64,7 +64,10 @@ namespace Window.App
         CatClip _last = CatClip.Walk, _shown = CatClip.Walk;
         Texture2D _blob, _shownTex, _fadeTex;
         Vector2 _shownOffset, _shownSize, _shownAt, _fadeOffset, _fadeSize, _fadeAt;
-        float _fadeStart = -1f;
+        float _fadeStart = -1f, _stuck, _stuckShown;
+        int _stuckSide = 1;
+        Texture2D _stop;
+        const float StuckAfter = 0.4f;               // 押しても進めないまま、この秒数たったら「行けない」とみなす
         bool _fadeStays;
 
         public CatDirector(TerrainGrid terrain, LaneData lane, CatClips clips, Settings settings)
@@ -110,14 +113,17 @@ namespace Window.App
             return true;
         }
 
-        /// <summary>人の入力で跳ぶ。跳べたら true。進んでいる向き（止まっていれば、向いている向き）へ跳ぶ。</summary>
-        public bool Jump()
-        {
-            if (!Body.Grounded || Body.Maneuver != CatManeuver.None) return false;
-            const float vy = 3.0f;
-            int side = Move != 0 ? Move : Motion.Facing;
-            return Body.Leap(side * (Mathf.Max(Mathf.Abs(Body.Vx), _s.Speed) + 0.8f), vy);
-        }
+        /// <summary>歩ける範囲（景色のある区間）の端にいるなら、その側（右 1、左 -1）。そうでなければ 0。</summary>
+        public int AtEnd => _s.MaxX <= _s.MinX ? 0 : Body.X >= _s.MaxX ? 1 : Body.X <= _s.MinX ? -1 : 0;
+
+        /// <summary>人の入力で跳ぶ。跳べたら true。決まりは CatPilot.Jump。</summary>
+        public bool Jump() => CatPilot.Jump(Body, Motion, Move, _s.Speed);
+
+        /// <summary>
+        /// 押している向きへ進めずに止まっているなら、その向き（右 1、左 -1）。そうでなければ 0。
+        /// 登れない壁、降りられない高さの端、景色の端のどれでも同じ。そのあいだ、鼻先に「これ以上行けない」印を出す。
+        /// </summary>
+        public int Stuck => _stuck > StuckAfter ? Motion.Facing : 0;
 
         public void Advance(float dt)
         {
@@ -176,6 +182,14 @@ namespace Window.App
                 float before = _cameraX;
                 _cameraX += (Body.X - _s.CatOffset * _look - _cameraX) * (1f - Mathf.Exp(-Step / CameraLag));
                 CameraSpeed = Mathf.Abs(_cameraX - before) / Step;
+
+                // 押しているのに進めない時間を数える。姿勢が合うのを待つ一瞬の足止めは、短いので印を出さない
+                bool pushing = Move != 0 && Move == Motion.Facing && !Motion.Turning && !Motion.Calling && Body.Grounded
+                    && Body.Maneuver == CatManeuver.None && Mathf.Abs(Body.Vx) < 0.02f;
+                _stuck = pushing ? _stuck + Step : 0f;
+                // 印は、ふわっと出して、ふわっと消す（点滅させない）
+                if (Stuck != 0) _stuckSide = Stuck;
+                _stuckShown = Mathf.MoveTowards(_stuckShown, Stuck != 0 ? 1f : 0f, Step * 5f);
 
                 Visitor?.Advance(Step, Body.X);
                 if (Motion.Clip == _last) continue;
@@ -300,6 +314,10 @@ namespace Window.App
                 // 体ごと動くので、前の絵も体に付いていかせる
                 bool Flying(CatClip c) => c == CatClip.Air || c == CatClip.Fall;
                 _fadeStays = !Flying(_shown) && !Flying(Motion.Clip);
+                // 歩きと、止まっている間の絵は、同じ姿勢に合わせてある（tools/pose_fit.py）。重ねると、頭やしっぽの数mm の
+                // 違いが二重に見えるので、重ねずに入れ替える
+                bool Standing(CatClip c) => c == CatClip.Walk || c == CatClip.Idle;
+                if (Standing(_shown) && Standing(Motion.Clip) && size.x * _shownSize.x > 0f) _fadeStart = -1f;
             }
             _shown = Motion.Clip;
             _shownTex = tex;
@@ -321,7 +339,45 @@ namespace Window.App
                 Texture = tex, Tint = new Color(lit, lit, lit, Mathf.Clamp01(2f * fade)), Size = size,
                 Position = new Vector3(foot.x, foot.y - FootSink, lineZ + FootBack),
             });
+            if (_stuckShown > 0.01f)
+            {
+                // 「これ以上行けない」印。鼻先の少し先、頭の高さに、ネコより手前に出す。景色を隠さない大きさと濃さにする
+                float mark = 0.11f * (0.8f + 0.2f * _stuckShown);
+                sprites.Add(new SplatSprite
+                {
+                    Texture = StopIcon(), Tint = new Color(1f, 1f, 1f, 0.8f * _stuckShown), Size = new Vector2(mark, mark),
+                    Position = new Vector3(Body.X + _stuckSide * 0.40f, Body.Y + 0.20f, lineZ - 0.02f),
+                });
+            }
             sprites.Sort(first, sprites.Count - first, Comparer<SplatSprite>.Create((p, q) => q.Position.z.CompareTo(p.Position.z)));
+        }
+
+        /// <summary>「これ以上行けない」印。輪に斜めの線（通行止めの形）。色でなく形で伝える。</summary>
+        Texture2D StopIcon()
+        {
+            if (_stop != null) return _stop;
+            const int n = 128;
+            var tex = new Texture2D(n, n, TextureFormat.RGBA32, false, true) { hideFlags = HideFlags.HideAndDontSave, filterMode = FilterMode.Bilinear, wrapMode = TextureWrapMode.Clamp };
+            var px = new Color32[n * n];
+            for (int y = 0; y < n; y++)
+            {
+                for (int x = 0; x < n; x++)
+                {
+                    float u = (x + 0.5f) / n * 2f - 1f, v = (y + 0.5f) / n * 2f - 1f, r = Mathf.Sqrt(u * u + v * v);
+                    float edge = n * 0.5f;
+                    float disc = Mathf.Clamp01((0.98f - r) * edge);
+                    float ring = Mathf.Clamp01((0.13f - Mathf.Abs(r - 0.78f)) * edge);
+                    float slash = Mathf.Clamp01((0.13f - Mathf.Abs(u + v) * 0.7071f) * edge) * Mathf.Clamp01((0.78f - r) * edge);
+                    float white = Mathf.Max(ring, slash);
+                    // 白い印の外側に暗いふちを付ける。明るい空の前でも、暗い木の前でも読める
+                    float a = Mathf.Max(white, disc * 0.28f);
+                    byte c = (byte)(white * 255f);
+                    px[y * n + x] = new Color32(c, c, c, (byte)(a * 255f));
+                }
+            }
+            tex.SetPixels32(px);
+            tex.Apply(false);
+            return _stop = tex;
         }
 
         /// <summary>ふちがぼけた丸。足元を暗くするのに使う。</summary>

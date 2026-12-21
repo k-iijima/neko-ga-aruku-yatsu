@@ -21,6 +21,7 @@ from cat_light import relight
 ROOT = Path(__file__).resolve().parent.parent
 SRC = ROOT / "Assets" / "Generated" / "animation"
 OUT = ROOT / "data" / "visitor"
+PACKED = ROOT / "Assets" / "DevData" / "Resources" / "Visitor"
 SIT_TALL = 1.35
 
 
@@ -54,6 +55,15 @@ def main() -> None:
         for i, f in enumerate(files, 1):
             cv2.imwrite(str(dst / f"{i:03d}.png"), relight(grey_tabby(cv2.imread(str(f), cv2.IMREAD_UNCHANGED))))
         (dst / "meta.json").write_text(json.dumps(meta), encoding="utf-8")
+        # 実機用にも置く（CatStage が Resources/Visitor から読む）。Unity の .meta を残すため、フォルダは消さずに中身を入れ替える
+        packed = PACKED / name
+        packed.mkdir(parents=True, exist_ok=True)
+        for old in packed.glob("*.png"):
+            if not (dst / old.name).exists():
+                old.unlink()
+                Path(str(old) + ".meta").unlink(missing_ok=True)
+        for f in dst.iterdir():
+            shutil.copyfile(f, packed / f.name)
         print(f"{name:6s} {len(files):3d} 枚  1画素は基準の {meta['mpp_scale']:.3f} 倍")
 
 

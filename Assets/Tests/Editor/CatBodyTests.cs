@@ -607,5 +607,78 @@ namespace Window.Tests
             Assert.IsTrue(landed);
             Assert.AreEqual(CatClip.Walk, m.Clip);
         }
+
+        // 最初の 4割は足が着いたまま歩み寄る通り道
+        static CatPath ApproachPath(float dy)
+        {
+            var p = Path(0.8f, dy);
+            p.AirFrom = 0.4f;
+            p.AirTo = 0.8f;
+            return p;
+        }
+
+        [Test]
+        public void JumpIsRefusedWhileTurning()
+        {
+            var t = Ground(x => 1f);
+            var b = new CatBody(t, 3f, 2f);
+            var m = new CatMotion();
+            Assert.IsTrue(m.BeginTurn());
+            Assert.IsFalse(CatPilot.Jump(b, m, 1, 0.5f));
+            Assert.IsTrue(b.Grounded);
+        }
+
+        [Test]
+        public void JumpIsRefusedAgainstFacing()
+        {
+            var t = Ground(x => 1f);
+            var b = new CatBody(t, 3f, 2f);
+            var m = new CatMotion();
+            Assert.IsFalse(CatPilot.Jump(b, m, -1, 0.5f));   // 右を向いたまま、左を押している
+            Assert.IsTrue(CatPilot.Jump(b, m, 1, 0.5f));
+            Assert.Greater(b.Vx, 0f);
+        }
+
+        [Test]
+        public void JumpGoesTheWayTheCatFacesWhenNothingIsHeld()
+        {
+            var t = Ground(x => 1f);
+            var b = new CatBody(t, 5f, 2f);
+            var m = new CatMotion();
+            for (float s = 0f; s < 0.5f; s += Dt) { b.Step(t, Dt, -0.5f, 0f); m.Advance(b, Dt); }
+            Assert.AreEqual(-1, m.Facing);
+            Assert.IsTrue(CatPilot.Jump(b, m, 0, 0.5f));
+            Assert.Less(b.Vx, 0f);
+        }
+
+        [Test]
+        public void JumpDuringApproachLeapsOffTheStep()
+        {
+            // 降りる動きの歩み寄りの途中で跳ぶと、それをやめて、そのまま下の面まで跳び降りる
+            var t = Ground(x => x < 5f ? 1f : 0.5f);
+            var b = new CatBody(t, 4.6f, 2f);
+            var m = new CatMotion();
+            Assert.IsTrue(b.Begin(CatManeuver.JumpDown, ApproachPath(-0.5f), 5.4f, 0.5f));
+            for (int i = 0; i < 10; i++) { b.Step(t, Dt, 0.5f, 0f); m.Advance(b, Dt); }
+            Assert.AreEqual(CatManeuver.JumpDown, b.Maneuver);
+            Assert.IsTrue(CatPilot.Jump(b, m, 1, 0.5f));
+            Assert.AreEqual(CatManeuver.None, b.Maneuver);
+            for (float s = 0f; s < 2f; s += Dt) { b.Step(t, Dt, 0f, 0f); m.Advance(b, Dt); }
+            Assert.IsTrue(b.Grounded);
+            Assert.AreEqual(0.5f, b.Y, 0.03f);
+            Assert.Greater(b.X, 5.2f);
+        }
+
+        [Test]
+        public void JumpIsRefusedOnceTheFeetHaveLeft()
+        {
+            var t = Ground(x => x < 5f ? 1f : 0.5f);
+            var b = new CatBody(t, 4.6f, 2f);
+            var m = new CatMotion();
+            Assert.IsTrue(b.Begin(CatManeuver.JumpDown, ApproachPath(-0.5f), 5.4f, 0.5f));
+            while (b.ManeuverProgress < 0.5f) { b.Step(t, Dt, 0.5f, 0f); m.Advance(b, Dt); }
+            Assert.IsFalse(CatPilot.Jump(b, m, 1, 0.5f));
+            Assert.AreEqual(CatManeuver.JumpDown, b.Maneuver);
+        }
     }
 }

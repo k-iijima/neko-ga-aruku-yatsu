@@ -11,7 +11,20 @@ namespace Window.EditorTools
     {
         void OnPreprocessTexture()
         {
-            bool cat = assetPath.StartsWith("Assets/DevData/Resources/Cat/");
+            if (assetPath.StartsWith("Assets/DevData/") && assetPath.EndsWith(".detail.png"))
+            {
+                // 塀の肌の模様。くり返して貼り、遠くでちらつかないように縮小版を持つ。色は変換しない
+                var detail = (TextureImporter)assetImporter;
+                detail.textureType = TextureImporterType.Default;
+                detail.sRGBTexture = false;
+                detail.mipmapEnabled = true;
+                detail.filterMode = FilterMode.Trilinear;
+                detail.wrapMode = TextureWrapMode.Repeat;
+                detail.npotScale = TextureImporterNPOTScale.None;
+                detail.textureCompression = TextureImporterCompression.Uncompressed;
+                return;
+            }
+            bool cat = assetPath.StartsWith("Assets/DevData/Resources/Cat/") || assetPath.StartsWith("Assets/DevData/Resources/Visitor/");
             if (!cat && !assetPath.StartsWith("Assets/Generated/icon/")) return;
             var importer = (TextureImporter)assetImporter;
             if (cat)

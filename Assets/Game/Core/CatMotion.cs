@@ -226,6 +226,30 @@ namespace Window.Core
             return Low(at) && Low(at + side * Crack);
         }
 
+        public const float JumpSpeed = 3.0f;         // 人が跳ばせるときの、上向きの速さ（m/s）。高さ約46cm
+        public const float JumpPush = 0.8f;          // 跳ぶときに、歩く速さに足す前向きの速さ（m/s）
+
+        /// <summary>
+        /// 人の入力で跳ぶ。跳べたら true。押している向き（押していなければ、向いている向き）へ跳ぶ。
+        /// - 振り向いている最中と、声を出している最中は跳べない。
+        /// - 向いている向きと逆を押しているときは跳ばない（先に振り向く）。体が一瞬で裏返るのを防ぐ。
+        /// - 降りる・跳び乗る・跳び越すの歩み寄りの途中（足がまだ着いている間）なら、それをやめて跳ぶ。
+        ///   段の手前から跳べば、そのまま下の面まで跳び降りる。
+        /// </summary>
+        public static bool Jump(CatBody body, CatMotion motion, int move, float walkSpeed)
+        {
+            if (motion.Turning || motion.Calling) return false;
+            if (move != 0 && move != motion.Facing) return false;
+            float forward = Math.Max(Math.Abs(body.Vx), walkSpeed);
+            if (body.Maneuver != CatManeuver.None)
+            {
+                if (!body.Cancel()) return false;
+                forward = walkSpeed;      // 歩み寄りは速回しなので、その速さは引き継がない
+            }
+            if (!body.Grounded) return false;
+            return body.Leap(motion.Facing * (forward + JumpPush), JumpSpeed);
+        }
+
         /// <summary>動きを始めたら true。体に直接指示する。右へ進む。</summary>
         public static bool Act(TerrainGrid terrain, CatBody body, CatPath up, CatPath down) => Act(terrain, body, up, down, true, true, 1);
 

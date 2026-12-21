@@ -71,16 +71,21 @@ namespace Window.App
             var set = new CatClips();
             foreach (var (clip, name) in Names)
             {
-                var data = new CatClipData();
-                var frames = Resources.LoadAll<Texture2D>($"{root}/{name}");
-                Array.Sort(frames, (a, b) => string.CompareOrdinal(a.name, b.name));
-                data.Frames.AddRange(frames);
-                var meta = Resources.Load<TextAsset>($"{root}/{name}/meta");
-                if (frames.Length == 0 || meta == null) throw new InvalidOperationException($"ネコの動きがない: {root}/{name}");
-                data.Meta = JsonUtility.FromJson<CatClipMeta>(meta.text);
-                set.Add(clip, data);
+                set.Add(clip, Load($"{root}/{name}") ?? throw new InvalidOperationException($"ネコの動きがない: {root}/{name}"));
             }
             return set;
+        }
+
+        /// <summary>配布物に入れた動きを1つ読む。なければ null。</summary>
+        public static CatClipData Load(string folder)
+        {
+            var frames = Resources.LoadAll<Texture2D>(folder);
+            var meta = Resources.Load<TextAsset>($"{folder}/meta");
+            if (frames.Length == 0 || meta == null) return null;
+            Array.Sort(frames, (a, b) => string.CompareOrdinal(a.name, b.name));
+            var data = new CatClipData { Meta = JsonUtility.FromJson<CatClipMeta>(meta.text) };
+            data.Frames.AddRange(frames);
+            return data;
         }
     }
 
