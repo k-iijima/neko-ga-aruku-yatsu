@@ -208,8 +208,23 @@ namespace Window.Core
     {
         public const float MaxClimb = 1.7f;          // 跳び乗れる高さ（m）
         public const float MaxLeap = 1.1f;           // 跳び越せる切れ目の幅（m）
+        public const float MaxDrop = 1.3f;           // 自分から降りる高さの限度（m）。塀の上から道路までは降りない
+        public const float Toe = 0.14f;              // 体の真ん中から、前足の先まで（m）
         const float Scan = 0.02f;
         const float Crack = 0.06f;                   // これより細い割れ目は、またいで歩く（m）
+
+        /// <summary>
+        /// その向きへもう一歩進むと、前足が足場の端を踏み外すか。足が落ちないほど細い割れ目は数えない。
+        /// 降りる・跳び越すを始めないまま歩くとき（止まる前や振り向く前に足をそろえるとき、降りられない高さの端）に、
+        /// ここで止まれば、ネコが自分から落ちることはない。
+        /// </summary>
+        public static bool EdgeAhead(TerrainGrid terrain, CatBody body, int side)
+        {
+            if (!body.Grounded || side == 0) return false;
+            float at = body.X + side * Toe;
+            bool Low(float x) => body.Y - terrain.GroundBelow(x, body.Y + 0.05f) > CatBody.StepUp * 1.5f;
+            return Low(at) && Low(at + side * Crack);
+        }
 
         /// <summary>動きを始めたら true。体に直接指示する。右へ進む。</summary>
         public static bool Act(TerrainGrid terrain, CatBody body, CatPath up, CatPath down) => Act(terrain, body, up, down, true, true, 1);
@@ -275,6 +290,8 @@ namespace Window.Core
             // なければ、下の面へ降りる
             if (!downReady && ahead > -0.05f + Scan * 1.5f) return false;
             float downX = body.X + side * Math.Max(toEdge + half + 0.04f, down.NaturalDx);
+            // 高すぎる所からは降りない（端で止まる）
+            if (body.Y - terrain.GroundBelow(downX, body.Y) > MaxDrop) return false;
             return body.Begin(CatManeuver.JumpDown, down, downX, terrain.GroundBelow(downX, body.Y));
         }
     }

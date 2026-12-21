@@ -59,11 +59,13 @@ namespace Window.App
         GameObject _quad;
         Mesh _quadMesh;
         Camera _camera;
-        float _lastViewTime = -1f, _pressY;
-        bool _flicked, _onButton, _wasHissing;
+        float _lastViewTime = -1f;
+        bool _wasHissing, _stickJumped;
+        const int NoFinger = -99;
+        int _stickFinger = NoFinger;
+        Vector2 _stickOrigin, _stickNow;
         AudioSource _voice;
-        Texture2D _hissIcon;
-        const float FlickUp = 0.08f;       // 押したまま、画面の高さのこの割合だけ上へ動かしたら跳ぶ
+        Texture2D _hissIcon, _jumpIcon, _discIcon;
         readonly List<SplatSprite> _sprites = new List<SplatSprite>(4);
 
         /// <summary>直前のコマで描いた粒の数（計測用）。</summary>
@@ -151,8 +153,12 @@ namespace Window.App
         }
 
         /// <summary>
-        /// 画面の右半分を押している間は右へ、左半分なら左へ歩く。離すと止まる。押したまま上へはじくと跳ぶ。
-        /// キーボードでは、左右の矢印（A、D）で歩き、スペースか上の矢印で跳ぶ。どれも CatDirector の同じ入口に入れる。
+        /// 左の親指でスティック、右の親指でボタン。
+        /// - スティック: 画面の左半分のどこでも、押した所が中心になる。左右に倒している間その向きへ歩き、戻すと止まる。
+        ///   上へ倒すと跳ぶ（倒すたびに1回）。
+        /// - 右下のボタン: 声（ふだんは鳴き、別のネコが近いと威嚇）。その上のボタン: 跳ぶ。
+        /// キーボードは、左右の矢印（A、D）で歩き、スペースか上の矢印で跳び、M か下の矢印で声。
+        /// どれも CatDirector の同じ入口に入れる。
         /// </summary>
         void ReadInput()
         {
@@ -162,45 +168,126 @@ namespace Window.App
             if (Input.GetKeyDown(KeyCode.Space) || Input.GetKeyDown(KeyCode.UpArrow)) _director.Jump();
             if (Input.GetKeyDown(KeyCode.M) || Input.GetKeyDown(KeyCode.DownArrow)) _director.Call();
             if (Input.GetKeyDown(KeyCode.H)) _director.Hiss();
-            if (Input.GetMouseButtonDown(0))
+
+            if (Input.touchCount > 0)
             {
-                _pressY = Input.mousePosition.y;
-                _flicked = false;
-                // 威嚇のボタンを押したら、その押し方では歩かない
-                _onButton = HissButton().Contains(new Vector2(Input.mousePosition.x, Screen.height - Input.mousePosition.y));
-                if (_onButton) _director.Call();
-            }
-            if (Input.GetMouseButton(0) && !_onButton)
-            {
-                move = Input.mousePosition.x >= Screen.width * 0.5f ? 1 : -1;
-                if (!_flicked && Input.mousePosition.y - _pressY > Screen.height * FlickUp)
+                for (int i = 0; i < Input.touchCount; i++)
                 {
-                    _flicked = true;
-                    _director.Jump();
+                    var touch = Input.GetTouch(i);
+                    Press(touch.fingerId, touch.position, touch.phase == TouchPhase.Began,
+                        touch.phase == TouchPhase.Ended || touch.phase == TouchPhase.Canceled);
                 }
+            }
+            else if (Input.GetMouseButton(0) || Input.GetMouseButtonUp(0))
+            {
+                Press(-1, Input.mousePosition, Input.GetMouseButtonDown(0), Input.GetMouseButtonUp(0));
+            }
+            if (_stickFinger != NoFinger)
+            {
+                Vector2 lean = _stickNow - _stickOrigin;
+                float dead = StickRadius() * 0.25f;
+                if (lean.x > dead) move = 1;
+                else if (lean.x < -dead) move = -1;
+                // 上へ倒したら跳ぶ。戻すまで、もう一度は跳ばない
+                bool up = lean.y > StickRadius() * 0.6f && lean.y > Mathf.Abs(lean.x);
+                if (up && !_stickJumped) _director.Jump();
+                _stickJumped = up;
             }
             _director.Move = move;
         }
 
-        /// <summary>威嚇のボタンの場所（画面の右下。左上が原点の画素）。大きさは画面の高さの 16%。</summary>
+        /// <summary>1本の指（かマウス）の押し方を受ける。位置は画面の画素（左下が原点）。</summary>
+        void Press(int finger, Vector2 at, bool began, bool ended)
+        {
+            var gui = new Vector2(at.x, Screen.height - at.y);
+            if (began)
+            {
+                if (HissButton().Contains(gui)) _director.Call();
+                else if (JumpButton().Contains(gui)) _director.Jump();
+                else if (at.x < Screen.width * 0.5f && _stickFinger == NoFinger)
+                {
+                    _stickFinger = finger;
+                    _stickOrigin = _stickNow = at;
+                    _stickJumped = false;
+                }
+            }
+            if (finger != _stickFinger) return;
+            _stickNow = at;
+            if (ended) _stickFinger = NoFinger;
+        }
+
+        float StickRadius() => Screen.height * 0.13f;
+
+        /// <summary>声のボタンの場所（画面の右下。左上が原点の画素）。大きさは画面の高さの 16%。</summary>
         Rect HissButton()
         {
             float size = Screen.height * 0.16f, margin = Screen.height * 0.05f;
             return new Rect(Screen.width - size - margin, Screen.height - size - margin, size, size);
         }
 
+        /// <summary>跳ぶボタンの場所（声のボタンの左上）。</summary>
+        Rect JumpButton()
+        {
+            Rect voice = HissButton();
+            return new Rect(voice.x - voice.width * 1.15f, voice.y - voice.height * 0.55f, voice.width, voice.height);
+        }
+
         /// <summary>
-        /// 声のボタン（ふだんは鳴き、別のネコが近いと威嚇する）。画面に文字を出さない決まりなので、絵だけで示す（開いた口）。
-        /// 景色の邪魔にならないように、半透明にする。
+        /// スティックとボタンを描く。画面に文字を出さない決まりなので、絵だけで示す（開いた口、上向きの矢印）。
+        /// 景色の邪魔にならないように、半透明にする。スティックは、押している間だけ出す。
         /// </summary>
         void OnGUI()
         {
             if (!Application.isPlaying || _director == null) return;
-            if (_hissIcon == null) _hissIcon = HissIcon(128);
+            if (_hissIcon == null)
+            {
+                _hissIcon = HissIcon(128);
+                _jumpIcon = Disc(128, true);
+                _discIcon = Disc(128, false);
+            }
             var old = GUI.color;
             GUI.color = new Color(1f, 1f, 1f, _director.Motion.Calling ? 0.9f : 0.55f);
             GUI.DrawTexture(HissButton(), _hissIcon);
+            GUI.color = new Color(1f, 1f, 1f, 0.55f);
+            GUI.DrawTexture(JumpButton(), _jumpIcon);
+            if (_stickFinger != NoFinger)
+            {
+                float r = StickRadius();
+                var centre = new Vector2(_stickOrigin.x, Screen.height - _stickOrigin.y);
+                Vector2 lean = Vector2.ClampMagnitude(_stickNow - _stickOrigin, r);
+                var knob = centre + new Vector2(lean.x, -lean.y);
+                GUI.color = new Color(1f, 1f, 1f, 0.35f);
+                GUI.DrawTexture(new Rect(centre.x - r, centre.y - r, r * 2f, r * 2f), _discIcon);
+                GUI.color = new Color(1f, 1f, 1f, 0.7f);
+                GUI.DrawTexture(new Rect(knob.x - r * 0.45f, knob.y - r * 0.45f, r * 0.9f, r * 0.9f), _discIcon);
+            }
             GUI.color = old;
+        }
+
+        /// <summary>丸い板。arrow なら、上向きの矢印（跳ぶ）を入れる。</summary>
+        static Texture2D Disc(int n, bool arrow)
+        {
+            var tex = new Texture2D(n, n, TextureFormat.RGBA32, false) { hideFlags = HideFlags.HideAndDontSave, filterMode = FilterMode.Bilinear };
+            var px = new Color32[n * n];
+            for (int y = 0; y < n; y++)
+            {
+                for (int x = 0; x < n; x++)
+                {
+                    float u = (x + 0.5f) / n * 2f - 1f, v = (y + 0.5f) / n * 2f - 1f, r = Mathf.Sqrt(u * u + v * v);
+                    float disc = Mathf.Clamp01((1f - r) * n * 0.5f);
+                    float ring = Mathf.Clamp01((0.06f - Mathf.Abs(r - 0.92f)) * n * 0.5f);
+                    float a = Mathf.Max(disc * 0.35f, ring * disc);
+                    byte c = 255;
+                    // 上向きの矢印: 三角の頭と、短い軸
+                    bool head = v > 0.05f && v < 0.55f && Mathf.Abs(u) < (0.55f - v) * 0.9f;
+                    bool shaft = v > -0.5f && v <= 0.05f && Mathf.Abs(u) < 0.14f;
+                    if (arrow && (head || shaft)) { a = disc * 0.85f; c = 40; }
+                    px[y * n + x] = new Color32(c, c, c, (byte)(a * 255f));
+                }
+            }
+            tex.SetPixels32(px);
+            tex.Apply(false);
+            return tex;
         }
 
         static Texture2D HissIcon(int n)

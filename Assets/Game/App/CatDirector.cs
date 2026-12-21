@@ -165,6 +165,9 @@ namespace Window.App
                 // 止まるときは、片足を上げたまま固まらないように、足がそろう所まで歩いてから止まる（半周、約15cm 以内）
                 if (side == 0 && Motion.Clip == CatClip.Walk && Body.Grounded && !Body.Blocked && !Standing()) side = Motion.Facing;
                 if (_s.Autopilot && acting) CatPilot.Act(_terrain, Body, _up, _down, Ready(CatClip.JumpUp), Ready(CatClip.JumpDown), side, _over, Ready(CatClip.JumpOver));
+                // ネコは自分から足場を踏み外さない。降りる・跳び越すを始めないまま端まで来たら、そこで止まる
+                if (side != 0 && Body.Maneuver == CatManeuver.None && CatPilot.EdgeAhead(_terrain, Body, side)) side = 0;
+                if (_s.MaxX > _s.MinX && ((side > 0 && Body.X >= _s.MaxX) || (side < 0 && Body.X <= _s.MinX))) side = 0;
                 Body.Step(_terrain, Step, side * _s.Speed * Motion.SpeedScale, 0f);
                 Motion.Advance(Body, Step);
 

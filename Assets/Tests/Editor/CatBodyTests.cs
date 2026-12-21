@@ -478,6 +478,27 @@ namespace Window.Tests
             Assert.AreNotEqual(CatClip.Meow, m.Clip);
         }
 
+        // 前足が端を踏み外す手前で「端がある」と分かる。細い割れ目は端に数えない
+        [Test]
+        public void EdgeAheadWarnsBeforeTheFrontPawsStepOff()
+        {
+            var t = Ground(x => x < 3f ? 1.5f : 0.3f);
+            Assert.IsFalse(CatPilot.EdgeAhead(t, new CatBody(t, 2.5f, 2f), 1));
+            Assert.IsTrue(CatPilot.EdgeAhead(t, new CatBody(t, 2.9f, 2f), 1));
+            Assert.IsFalse(CatPilot.EdgeAhead(t, new CatBody(t, 2.9f, 2f), -1));
+            var crack = Ground(x => x > 3f && x < 3.04f ? 0.3f : 1.5f);
+            Assert.IsFalse(CatPilot.EdgeAhead(crack, new CatBody(crack, 2.9f, 2f), 1));
+        }
+
+        // 高すぎる所からは、自分から降りない
+        [Test]
+        public void PilotRefusesToClimbDownTooFar()
+        {
+            var t = Ground(x => x < 3f ? 2.5f : 0.5f);      // 2m の落差
+            var b = new CatBody(t, 2.7f, 3f);
+            for (float s = 0f; s < 0.3f; s += Dt) Assert.IsFalse(CatPilot.Act(t, b, Path(0.6f, 0.5f), Path(0.7f, -0.5f)));
+        }
+
         // 狭い切れ目は、降りずに跳び越す
         [Test]
         public void PilotLeapsOverANarrowGap()

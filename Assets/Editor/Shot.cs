@@ -322,6 +322,8 @@ namespace Window.EditorTools
             {
                 Mpp = Num(a[2]), Speed = kmh / 3.6f, CatOffset = catOffset, FovDeg = Num(Arg("-fov") ?? RoadSpec.HorizontalFovDeg.ToString(CultureInfo.InvariantCulture)),
                 Follow = Num(Arg("-follow") ?? "-1"), ToSun = CatDirector.SunDirection(Num(sun[0]), Num(sun[1])), Start = camStart, Autopilot = true,
+                // 実機の場面（CatStage）と同じく、景色のある区間の中だけを歩ける
+                MinX = cloud.TrackMinX + 1.5f, MaxX = cloud.TrackMaxX - 1.5f,
             });
             if (Arg("-visitor") != null)
             {
