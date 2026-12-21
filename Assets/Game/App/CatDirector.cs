@@ -54,7 +54,6 @@ namespace Window.App
         readonly Settings _s;
         readonly CatPath _up, _down, _over, _scramble, _slip;
         int _slipped;                                 // 届かずに落ちた向き。その向きを押し続けている間は、くり返し跳びつかない
-        const float NearShift = 0.22f;                // 面にしがみつく間、ネコを手前へ出す距離（m）。塀の厚み（約15cm）より大きく
         const float NoseGap = 0.015f;                 // 踏み切る前、鼻先と面の間に空けるすき間（m）
         const float PawShort = 0.12f;                 // 届かずに落ちるとき、前足の先が面の上端にどれだけ足りないか（m）
         readonly float _centreHeight;
@@ -266,7 +265,6 @@ namespace Window.App
             float w = tex.width * cm, h = tex.height * cm;
             // 左を向いているときは、絵を体の位置で左右反転する
             bool mirror = Motion.Facing < 0;
-            float forward = 0f;
             float left = mirror ? Body.X - (w - clip.Meta.cx * cm) : Body.X - clip.Meta.cx * cm;
             float bottom = air ? Body.Y + _centreHeight - clip.Meta.cy * cm : Body.Y;
             if (path && clip.Meta.anchor_px != null && clip.Meta.anchor_px.Length == n * 6 && Body.Maneuver != CatManeuver.None)
@@ -294,8 +292,6 @@ namespace Window.App
                 bottom = k[frame * 3] * (Body.ManeuverFromY - p[o + 1] * cm) + k[frame * 3 + 1] * (edgeY - p[o + 3] * cm);
                 left = x - w * 0.5f;
                 mirror = s < 0;
-                // ネコが面の手前の角にしがみついている間は、面より手前に描く（奥に描くと、面に重なる前脚と後ろ足が隠れる）
-                if (clip.Meta.near != null && clip.Meta.near.Length == n) forward = clip.Meta.near[frame] * NearShift;
             }
             float lineZ = _lane.At(Body.X);
             int first = sprites.Count;
@@ -369,7 +365,7 @@ namespace Window.App
             sprites.Add(new SplatSprite
             {
                 Texture = tex, Tint = new Color(lit, lit, lit, Mathf.Clamp01(2f * fade)), Size = size,
-                Position = new Vector3(foot.x, foot.y - FootSink, lineZ + FootBack - forward),
+                Position = new Vector3(foot.x, foot.y - FootSink, lineZ + FootBack),
             });
             if (_stuckShown > 0.01f)
             {

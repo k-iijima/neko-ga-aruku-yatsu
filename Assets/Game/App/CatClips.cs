@@ -19,8 +19,6 @@ namespace Window.App
         public float[] anchor_px, anchor_w;
         /// <summary>コマごとの、いちばん前に出ている所（絵の左からの画素）。</summary>
         public float[] front_px;
-        /// <summary>コマごとの、面より手前に描く度合い（0〜1）。ネコが面の手前の角にしがみついている間は 1。</summary>
-        public float[] near;
     }
 
     /// <summary>ネコの動き1つぶんの連番と、その置き方。</summary>
