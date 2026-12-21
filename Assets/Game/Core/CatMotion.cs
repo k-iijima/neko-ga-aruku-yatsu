@@ -214,6 +214,7 @@ namespace Window.Core
         public const float CleanClimb = 1.2f;        // ここまでは、きれいに跳び乗る。これより高いと、前足を掛けてよじ登る
         public const float SlipClimb = 2.0f;         // 登れないが、ここまでは跳びついてみる（届かずに落ちる）。これより高い面には跳ばない
         public const float CloseUp = 0.08f;          // 高い面に跳びつく前に、前足の先と面の間をここまで詰める（m）
+        public const float TopClear = 0.17f;         // 登った面の端から、体の真ん中まで空ける距離（m）。これより端に寄ると、歩きの後ろ足が端の外に出る
         public const float LandIn = CatBody.Width * 0.5f + 0.08f;   // よじ登ったとき、面の角からどれだけ入った所に立つか（m）
         public const float MaxLeap = 1.1f;           // 跳び越せる切れ目の幅（m）
         public const float MaxDrop = 1.3f;           // 自分から降りる高さの限度（m）。塀の上から道路までは降りない
@@ -235,6 +236,8 @@ namespace Window.Core
         }
 
         public const float JumpSpeed = 3.0f;         // 人が跳ばせるときの、上向きの速さ（m/s）。高さ約46cm
+        public const float DropLength = 0.7f;        // 低い面へ跳んで降りる距離（m）
+        public const float DropClear = 0.15f;        // 降りた先で、体の後ろの端と段の間に空ける距離（m）。後ろ足としっぽが段に重ならない
         public const float BoundLength = 0.9f;       // 平らな所で跳ぶ距離（m）
         public const float JumpPush = 0.8f;          // 跳ぶときに、歩く速さに足す前向きの速さ（m/s）
 
@@ -337,10 +340,10 @@ namespace Window.Core
                 if (!reach) return body.Begin(CatManeuver.Slip, slip, body.X, body.Y, side, face, top);
                 if (chosen == scramble)
                 {
-                    float land = face + side * (scramble.LandIn > 0f ? scramble.LandIn : LandIn);
+                    float land = face + side * Math.Max(scramble.LandIn > 0f ? scramble.LandIn : LandIn, TopClear);
                     return body.Begin(CatManeuver.Scramble, scramble, land, terrain.GroundBelow(land, top + 0.3f), side, face, top);
                 }
-                if (up.LandIn > 0f) toX = face + side * up.LandIn;
+                if (up.LandIn > 0f) toX = face + side * Math.Max(up.LandIn, TopClear);
                 return body.Begin(CatManeuver.JumpUp, up, toX, terrain.GroundBelow(toX, body.Y + MaxClimb + 0.3f), side, face, top);
             }
 
@@ -374,19 +377,19 @@ namespace Window.Core
                 return body.Leap(side * (toEdge + d + half + 0.1f) / air, vy);
             }
             // なければ、下の面へ降りる
-            float downX = body.X + side * Math.Max(toEdge + half + 0.04f, down.NaturalDx);
-            if (down.Standoff > 0f)
+            if (over != null && over.Exact)
             {
-                // 動きの絵は、端から決まった距離に立った所から始まる。そこまで歩いてから始める（それより近づけない所では、その場で）
-                if (toEdge > Math.Max(down.Standoff, Toe + 0.02f) + 0.005f) return false;
-                // 降りた先では、体が段に重ならない所に立つ（重なると、段にめり込んだ扱いになって歩けなくなる）
-                if (down.LandIn > 0f) downX = edge + side * Math.Max(down.LandIn, half + 0.02f);
+                // 跳び越すのと同じ動きで、端から跳んで降りる。段から離れた所に着くので、体が段に重ならない
+                if (!overReady && ahead > -0.05f + Scan * 1.5f) return false;
+                float dropX = body.X + side * Math.Max(toEdge + half + DropClear, DropLength);
+                float floor = terrain.GroundBelow(dropX, body.Y);
+                if (body.Y - floor > MaxDrop) return false;       // 高すぎる所からは降りない（端で止まる）
+                return body.Begin(CatManeuver.JumpOver, over, dropX, floor);
             }
-            else if (!downReady && ahead > -0.05f + Scan * 1.5f) return false;
-            // 高すぎる所からは降りない（端で止まる）
-            float below = terrain.GroundBelow(downX, body.Y);
-            if (body.Y - below > MaxDrop) return false;
-            return body.Begin(CatManeuver.JumpDown, down, downX, below, side, edge, below);
+            if (!downReady && ahead > -0.05f + Scan * 1.5f) return false;
+            float downX = body.X + side * Math.Max(toEdge + half + 0.04f, down.NaturalDx);
+            if (body.Y - terrain.GroundBelow(downX, body.Y) > MaxDrop) return false;
+            return body.Begin(CatManeuver.JumpDown, down, downX, terrain.GroundBelow(downX, body.Y));
         }
     }
 }

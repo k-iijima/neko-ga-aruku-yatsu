@@ -17,8 +17,6 @@ namespace Window.App
         /// （絵の左下からの画素。x, y の順に6つ）と、その3つを混ぜる割合（3つ）。
         /// </summary>
         public float[] anchor_px, anchor_w;
-        /// <summary>コマごとの、いちばん前に出ている所（絵の左からの画素）。</summary>
-        public float[] front_px;
     }
 
     /// <summary>ネコの動き1つぶんの連番と、その置き方。</summary>
@@ -52,6 +50,7 @@ namespace Window.App
             {
                 Duration = Meta.duration, NaturalDx = Meta.dx_px * mpp, NaturalDy = Meta.dy_px * mpp, AirAccel = Meta.air_accel_px * mpp, AirFrom = Meta.air_from, AirTo = Meta.air_to,
                 U = Meta.path_u, V = Meta.path_v, Lift = Lift(mpp), LandIn = Meta.land_px * mpp, Standoff = Meta.standoff_px * mpp,
+                Exact = Meta.anchor_px != null && Meta.anchor_px.Length > 0,
             };
         }
     }
@@ -62,7 +61,7 @@ namespace Window.App
         public static readonly (CatClip clip, string name)[] Names =
         {
             (CatClip.Walk, "walk"), (CatClip.Run, "run"), (CatClip.Air, "air"), (CatClip.Fall, "fall"),
-            (CatClip.Land, "land"), (CatClip.Squeeze, "squeeze"), (CatClip.JumpUp, "jumpup"), (CatClip.JumpDown, "jumpdown"),
+            (CatClip.Land, "land"), (CatClip.Squeeze, "squeeze"), (CatClip.JumpUp, "jumpup"),
             (CatClip.Turn, "turn"), (CatClip.Idle, "idle"), (CatClip.JumpOver, "jumpover"), (CatClip.Hiss, "hiss"), (CatClip.Meow, "meow"),
             (CatClip.Scramble, "scramble"), (CatClip.Slip, "slip"),
         };

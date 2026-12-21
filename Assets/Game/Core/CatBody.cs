@@ -47,6 +47,11 @@ namespace Window.Core
         /// ここから始めると、前足が動画と同じように面に掛かる。0 なら決まっていない。
         /// </summary>
         public float Standoff;
+        /// <summary>
+        /// U が、体の横位置そのもの（始点 0、終点 1）。絵を場面の点に固定して置く動きで、絵の体の真ん中が実際に通る所を
+        /// 書いてある。足が着いている間と空中とで分けて距離を足すことはしない。
+        /// </summary>
+        public bool Exact;
 
         public float LiftAt(float progress)
         {
@@ -227,7 +232,7 @@ namespace Window.Core
                 // 横は、足が着いている間は元の動きのとおりに進め、元の動きより遠くへ行く分は、空中にいる間に足す
                 float extra = Math.Abs(_toX - _fromX) - _path.NaturalDx;
                 float inAir = _airU1 - _airU0 > 1e-4f ? Math.Max(0f, Math.Min(1f, (u - _airU0) / (_airU1 - _airU0))) : u;
-                float nx = _fromX + _side * (_path.NaturalDx * u + extra * inAir);
+                float nx = _path.Exact ? _fromX + (_toX - _fromX) * u : _fromX + _side * (_path.NaturalDx * u + extra * inAir);
                 float ny = _fromY + (_toY - _fromY) * v + _path.LiftAt(ManeuverProgress);
                 Vx = (nx - X) / dt;
                 Vy = (ny - Y) / dt;

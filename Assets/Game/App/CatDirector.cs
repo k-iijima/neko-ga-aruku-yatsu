@@ -52,9 +52,8 @@ namespace Window.App
         readonly LaneData _lane;
         readonly CatClips _clips;
         readonly Settings _s;
-        readonly CatPath _up, _down, _over, _scramble, _slip;
+        readonly CatPath _up, _over, _scramble, _slip;
         int _slipped;                                 // 届かずに落ちた向き。その向きを押し続けている間は、くり返し跳びつかない
-        const float NoseGap = 0.015f;                 // 踏み切る前、鼻先と面の間に空けるすき間（m）
         const float PawShort = 0.12f;                 // 届かずに落ちるとき、前足の先が面の上端にどれだけ足りないか（m）
         readonly float _centreHeight;
         float _leftover, _centreUp, _centreX, _shiftVelocity, _shiftVelocityX, _followX = -1f, _cameraX, _look = 1f, _standPhase;
@@ -79,7 +78,6 @@ namespace Window.App
             _clips = clips;
             _s = settings;
             _up = clips[CatClip.JumpUp].Path(settings.Mpp);
-            _down = clips[CatClip.JumpDown].Path(settings.Mpp);
             _over = clips[CatClip.JumpOver].Path(settings.Mpp);
             _scramble = clips[CatClip.Scramble].Path(settings.Mpp);
             _slip = clips[CatClip.Slip].Path(settings.Mpp);
@@ -177,7 +175,7 @@ namespace Window.App
                 if (Move != _slipped) _slipped = 0;
                 if (_s.Autopilot && acting)
                 {
-                    CatPilot.Act(_terrain, Body, _up, _down, Ready(CatClip.JumpUp), Ready(CatClip.JumpDown), side, _over, Ready(CatClip.JumpOver),
+                    CatPilot.Act(_terrain, Body, _up, _over, Ready(CatClip.JumpUp), Ready(CatClip.JumpOver), side, _over, Ready(CatClip.JumpOver),
                         _scramble, _slipped == side ? null : _slip);
                     if (Body.Maneuver == CatManeuver.Slip) _slipped = side;
                 }
@@ -279,15 +277,13 @@ namespace Window.App
                 float edgeY = Body.ManeuverEdgeY - (slip ? PawShort : 0f);
                 // 絵の左端から点までの距離（左向きなら、反転した絵の右端から）を引いて、絵の真ん中の位置にする
                 float Centre(float worldX, float px) => worldX + s * (w * 0.5f - px * cm);
-                // 踏み切る前にしゃがむと、頭が前へ出る。面のすぐそばから始めたときは、鼻先が面の中へ入るので、その分だけ
-                // 体を後ろへ引く（足は数cm すべるが、頭が塀に埋まるよりよい）
+                // 動きの絵は、面から決まった距離に立った所から始まる（前足が、動画と同じように面に掛かる）。それより面に近い所から
+                // 始めたときは、絵をその距離の所に置く。体は下がれないので、絵だけが下がる（近いまま置くと、体が面の中へ入る）。
+                // 降りるとき・跳ぶときは、先にあるのは面でなく足場の端なので、何もしない
                 float fromX = Body.ManeuverFromX;
-                if (clip.Meta.front_px != null && clip.Meta.front_px.Length == n)
-                {
-                    float nose = (clip.Meta.front_px[frame] - p[o]) * cm;
-                    float room = (Body.ManeuverEdgeX - fromX) * s - NoseGap;
-                    fromX -= s * Mathf.Max(0f, nose - room);
-                }
+                float standoff = clip.Meta.standoff_px * cm;
+                if (standoff > 0f && Body.ManeuverEdgeY > Body.ManeuverFromY + CatBody.StepUp)
+                    fromX = Body.ManeuverEdgeX - s * Mathf.Max(standoff, (Body.ManeuverEdgeX - fromX) * s);
                 float x = k[frame * 3] * Centre(fromX, p[o]) + k[frame * 3 + 1] * Centre(edgeX, p[o + 2]);
                 bottom = k[frame * 3] * (Body.ManeuverFromY - p[o + 1] * cm) + k[frame * 3 + 1] * (edgeY - p[o + 3] * cm);
                 left = x - w * 0.5f;

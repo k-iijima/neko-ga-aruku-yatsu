@@ -16,7 +16,7 @@ import cv2
 import numpy as np
 
 ROOT = Path(__file__).resolve().parent.parent
-ONCE = ("air", "land", "jumpup", "jumpdown", "turn", "idle", "jumpover", "hiss", "meow", "scramble", "slip")
+ONCE = ("air", "land", "jumpup", "turn", "idle", "jumpover", "hiss", "meow", "scramble", "slip")
 LOOPS = ("idle",)     # くり返す動き。どのコマで抜けても、最初のコマに近い歩きの姿勢から歩き出す
 TURNS = ("turn",)      # 終わりで向きが反対になる動き。最後のコマは、左右反転してから歩きと比べる
 W, H, GROUND = 560, 320, 300

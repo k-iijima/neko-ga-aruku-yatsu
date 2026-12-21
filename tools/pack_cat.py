@@ -2,7 +2,7 @@
 
     python tools/pack_cat.py Assets/Generated/animation/cat_5p
 
-入力は <接頭辞>_walk、_run、_air、_fall、_land、_squeeze、_jumpup、_jumpdown、_turn、_idle のフォルダ（tools/video_frames.py の出力）。
+入力は <接頭辞>_walk、_run、_air、_fall、_land、_squeeze、_jumpup、_turn、_idle のフォルダ（tools/video_frames.py の出力）。
 出力は Assets/DevData/Resources/Cat/<名前>/ の絵と meta.json。
 
 絵には、舞台の光を焼き込む（tools/cat_light.py）。
@@ -22,7 +22,7 @@ from cat_light import relight
 ROOT = Path(__file__).resolve().parent.parent
 BASE_MPP = 0.00065
 TARGET_MPP = 0.0011      # 塀まで約3m、横の画角40度、幅1920画素で、1画素は約1.15mm
-NAMES = ("walk", "run", "air", "fall", "land", "squeeze", "jumpup", "jumpdown", "turn", "idle", "jumpover", "hiss", "meow", "scramble", "slip")
+NAMES = ("walk", "run", "air", "fall", "land", "squeeze", "jumpup", "turn", "idle", "jumpover", "hiss", "meow", "scramble", "slip")
 LENGTHS = ("cx", "cy", "ground_px_per_frame", "dx_px", "dy_px", "air_accel_px", "land_px", "standoff_px")
 
 
@@ -51,7 +51,7 @@ def main() -> None:
         for key in LENGTHS:
             if key in meta:
                 meta[key] *= k
-        for key in ("foot_px", "lift_px", "anchor_px", "front_px"):
+        for key in ("foot_px", "lift_px", "anchor_px"):
             if key in meta:
                 meta[key] = [v * k for v in meta[key]]
         meta["mpp_scale"] = meta.get("mpp_scale", 1.0) / k

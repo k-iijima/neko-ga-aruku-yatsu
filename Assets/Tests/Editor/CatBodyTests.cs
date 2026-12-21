@@ -829,28 +829,47 @@ namespace Window.Tests
             Assert.AreEqual(0.6f, pushing / waiting, 0.05f);
         }
 
-        [Test]
-        public void CatCanWalkOnAfterSteppingDownCloseToTheStep()
+        // 絵を場面の点に固定して置く動きの、確認用の通り道。U は体の横位置そのもの
+        static CatPath ExactPath()
         {
-            // 降りる動きが、段のすぐ前（体が段に重なる所）に着くと言っていても、歩ける所に立つ
+            var p = BoundPath();
+            p.NaturalDx = 0f;
+            p.Exact = true;
+            return p;
+        }
+
+        [Test]
+        public void CatJumpsDownClearOfTheStepAndWalksOn()
+        {
+            // 低い面へは、跳び越すのと同じ動きで跳んで降りる。段に体が重ならない所に着き、そのまま歩ける
             var t = Ground(x => x < 5f ? 1f : 0.7f);
             var b = new CatBody(t, 3.5f, 2f);
-            var down = Path(0.7f, -0.3f);
-            down.Standoff = 0.2f;
-            down.LandIn = 0.1f;
+            var over = ExactPath();
             for (float s = 0f; s < 6f && b.Maneuver == CatManeuver.None; s += Dt)
             {
-                CatPilot.Act(t, b, down, down);
+                CatPilot.Act(t, b, over, over, true, true, 1, over);
                 if (b.Maneuver == CatManeuver.None) b.Step(t, Dt, 0.5f, 0f);
             }
-            Assert.AreEqual(CatManeuver.JumpDown, b.Maneuver);
-            Assert.AreEqual(4.8f, b.X, 0.03f);                  // 端から決まった距離で始める
+            Assert.AreEqual(CatManeuver.JumpOver, b.Maneuver);
             Run(t, b, 1.5f, 0.5f);
             Assert.AreEqual(CatManeuver.None, b.Maneuver);
+            Assert.AreEqual(0.7f, b.Y, 0.03f);
+            Assert.Greater(b.X - CatBody.Width * 0.5f, 5f + 0.1f);      // 体の後ろの端が、段から離れている
             float x = b.X;
             Run(t, b, 0.5f, 0.5f);
             Assert.Greater(b.X, x + 0.15f);
-            Assert.AreEqual(0.7f, b.Y, 0.03f);
+        }
+
+        [Test]
+        public void ExactPathPutsTheBodyWhereThePathSays()
+        {
+            var t = Ground(x => 1f);
+            var b = new CatBody(t, 3f, 2f);
+            var p = ExactPath();
+            for (int i = 0; i < p.U.Length; i++) p.U[i] = (float)System.Math.Pow(i / (float)(p.U.Length - 1), 2);
+            Assert.IsTrue(b.Begin(CatManeuver.JumpOver, p, 4f, 1f));
+            while (b.ManeuverProgress < 0.5f) b.Step(t, Dt, 0f, 0f);
+            Assert.AreEqual(3f + 0.25f, b.X, 0.02f);                    // 半分の時刻で、道の 0.5² の所
         }
     }
 }
