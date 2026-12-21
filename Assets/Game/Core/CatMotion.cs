@@ -235,19 +235,24 @@ namespace Window.Core
         }
 
         public const float JumpSpeed = 3.0f;         // 人が跳ばせるときの、上向きの速さ（m/s）。高さ約46cm
+        public const float BoundLength = 0.8f;       // 平らな所で跳ぶ距離（m）
+        public const float BoundStart = 0.17f;       // 跳ぶ動きの頭の「止まって立っている」所を飛ばす（進み具合）。押してすぐ、しゃがみ始める
         public const float JumpPush = 0.8f;          // 跳ぶときに、歩く速さに足す前向きの速さ（m/s）
 
         /// <summary>
         /// 人の入力で跳ぶ。跳べたら true。押している向き（押していなければ、向いている向き）へ跳ぶ。
         /// - 振り向いている最中と、声を出している最中は跳べない。
         /// - 向いている向きと逆を押しているときは跳ばない（先に振り向く）。体が一瞬で裏返るのを防ぐ。
-        /// - 降りる・跳び乗る・跳び越すの歩み寄りの途中（足がまだ着いている間）なら、それをやめて跳ぶ。
+        /// - 降りる・跳び乗るの歩み寄りの途中（足がまだ着いている間）なら、それをやめて跳ぶ。
         ///   段の手前から跳べば、そのまま下の面まで跳び降りる。
         /// </summary>
-        public static bool Jump(CatBody body, CatMotion motion, int move, float walkSpeed)
+        /// <param name="terrain">地形。bound と一緒に渡すと、平らな所では、しゃがんで踏み切り、前足から着地する動きで跳ぶ。</param>
+        /// <param name="bound">同じ高さの足場へ跳ぶ動き（跳び越すのと同じ物）。</param>
+        public static bool Jump(CatBody body, CatMotion motion, int move, float walkSpeed, TerrainGrid terrain = null, CatPath bound = null)
         {
             if (motion.Turning || motion.Calling) return false;
             if (move != 0 && move != motion.Facing) return false;
+            if (body.Maneuver == CatManeuver.JumpOver) return false;      // もう跳んでいる
             float forward = Math.Max(Math.Abs(body.Vx), walkSpeed);
             if (body.Maneuver != CatManeuver.None)
             {
@@ -255,7 +260,26 @@ namespace Window.Core
                 forward = walkSpeed;      // 歩み寄りは速回しなので、その速さは引き継がない
             }
             if (!body.Grounded) return false;
-            return body.Leap(motion.Facing * (forward + JumpPush), JumpSpeed);
+            int side = motion.Facing;
+            if (terrain != null && bound != null)
+            {
+                // 着く所が同じ高さで、途中にぶつかる物がなければ、決まった動きで跳ぶ（しゃがむ、踏み切る、前足から着く）。
+                // 放物線で跳ぶと、絵が1コマで空中の姿勢に替わり、着地も伸びた姿勢のまま歩きに戻る
+                float half = CatBody.Width * 0.5f;
+                float toX = body.X + side * BoundLength;
+                float land = terrain.GroundBelow(toX, body.Y + CatBody.StepUp + 0.02f);
+                bool level = Math.Abs(land - body.Y) <= CatBody.StepUp
+                    && Math.Abs(terrain.GroundBelow(toX + side * (half - 0.02f), body.Y + CatBody.StepUp + 0.02f) - body.Y) <= CatBody.StepUp;
+                float near = body.X + side * half, far = toX + side * half;
+                bool clear = !terrain.SolidBox(Math.Min(near, far), body.Y + CatBody.StepUp + 0.02f, Math.Max(near, far), body.Y + CatBody.Height + 0.1f);
+                if (level && clear && body.Begin(CatManeuver.JumpOver, bound, toX, land))
+                {
+                    body.Skip(BoundStart);
+                    return true;
+                }
+            }
+            // 段から跳び降りる、切れ目へ跳ぶ、物に向かって跳ぶときは、放物線で跳ぶ
+            return body.Leap(side * (forward + JumpPush), JumpSpeed);
         }
 
         /// <summary>動きを始めたら true。体に直接指示する。右へ進む。</summary>

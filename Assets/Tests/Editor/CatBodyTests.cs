@@ -753,5 +753,80 @@ namespace Window.Tests
             Assert.AreEqual(5.05f, b.ManeuverEdgeX, 0.03f);
             Assert.AreEqual(2f, b.ManeuverEdgeY, 0.03f);
         }
+
+        // 跳ぶ動きの確認用の通り道。最初の 3割は足が着いている
+        static CatPath BoundPath()
+        {
+            var p = Path(1.0f, 0f);
+            p.NaturalDx = 0.3f;
+            p.AirFrom = 0.3f;
+            p.AirTo = 0.8f;
+            p.Lift = new[] { 0f, 0f, 0.1f, 0f, 0f };
+            return p;
+        }
+
+        [Test]
+        public void JumpOnLevelGroundUsesTheBound()
+        {
+            // 平らな所では、決まった動きで跳ぶ。今いる所から動き出し、決まった距離だけ先に着く
+            var t = Ground(x => 1f);
+            var b = new CatBody(t, 3f, 2f);
+            var m = new CatMotion();
+            Assert.IsTrue(CatPilot.Jump(b, m, 1, 0.5f, t, BoundPath()));
+            Assert.AreEqual(CatManeuver.JumpOver, b.Maneuver);
+            Assert.AreEqual(3f, b.X, 0.001f);
+            Assert.IsFalse(CatPilot.Jump(b, m, 1, 0.5f, t, BoundPath()));       // 跳んでいる間は、もう一度は跳ばない
+            float last = b.X;
+            for (float s = 0f; s < 2f && b.Maneuver != CatManeuver.None; s += Dt)
+            {
+                b.Step(t, Dt, 0.5f, 0f);
+                Assert.GreaterOrEqual(b.X, last - 1e-4f);                       // 後ろへ戻らない
+                last = b.X;
+            }
+            Assert.IsTrue(b.Grounded);
+            Assert.AreEqual(3f + CatPilot.BoundLength, b.X, 0.01f);
+            Assert.AreEqual(1f, b.Y, 0.01f);
+        }
+
+        [Test]
+        public void JumpTowardsADropOrAWallFallsBackToTheLeap()
+        {
+            var drop = Ground(x => x < 5f ? 1f : 0.5f);
+            var b = new CatBody(drop, 4.6f, 2f);
+            Assert.IsTrue(CatPilot.Jump(b, new CatMotion(), 1, 0.5f, drop, BoundPath()));
+            Assert.AreEqual(CatManeuver.None, b.Maneuver);      // 放物線で跳んだ
+            Assert.IsFalse(b.Grounded);
+
+            var wall = Ground(x => x < 5f ? 1f : 2f);
+            var c = new CatBody(wall, 4.4f, 2f);
+            Assert.IsTrue(CatPilot.Jump(c, new CatMotion(), 1, 0.5f, wall, BoundPath()));
+            Assert.AreEqual(CatManeuver.None, c.Maneuver);
+        }
+
+        [Test]
+        public void ManeuverEndsEarlyOnceSettledIfThePlayerPushesOn()
+        {
+            // 通り道の後ろ 4割は、着地して立っているだけ。進む入力があれば、そこで終えて歩き出す。なければ最後まで見せる
+            CatPath Settling()
+            {
+                var p = BoundPath();
+                for (int i = 0; i < p.U.Length; i++) p.U[i] = p.V[i] = System.Math.Min(1f, i / (float)(p.U.Length - 1) / 0.6f);
+                p.AirTo = 0.55f;
+                p.Lift = null;
+                return p;
+            }
+            float Seconds(float speed)
+            {
+                var t = Ground(x => 1f);
+                var b = new CatBody(t, 3f, 2f);
+                Assert.IsTrue(b.Begin(CatManeuver.JumpOver, Settling(), 3.8f, 1f));
+                float s = 0f;
+                for (; s < 3f && b.Maneuver != CatManeuver.None; s += Dt) b.Step(t, Dt, speed, 0f);
+                Assert.AreEqual(3.8f, b.X, 0.01f);
+                return s;
+            }
+            float waiting = Seconds(0f), pushing = Seconds(0.5f);
+            Assert.AreEqual(0.6f, pushing / waiting, 0.05f);
+        }
     }
 }

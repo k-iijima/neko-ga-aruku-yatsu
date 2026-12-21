@@ -123,7 +123,7 @@ namespace Window.App
         public int AtEnd => _s.MaxX <= _s.MinX ? 0 : Body.X >= _s.MaxX ? 1 : Body.X <= _s.MinX ? -1 : 0;
 
         /// <summary>人の入力で跳ぶ。跳べたら true。決まりは CatPilot.Jump。</summary>
-        public bool Jump() => CatPilot.Jump(Body, Motion, Move, _s.Speed);
+        public bool Jump() => CatPilot.Jump(Body, Motion, Move, _s.Speed, _terrain, _over);
 
         /// <summary>
         /// 押している向きへ進めずに止まっているなら、その向き（右 1、左 -1）。そうでなければ 0。

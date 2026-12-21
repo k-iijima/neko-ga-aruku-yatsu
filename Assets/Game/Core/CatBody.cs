@@ -115,7 +115,7 @@ namespace Window.Core
         float _peak;
         bool _started;
         CatPath _path;
-        float _fromX, _fromY, _toX, _toY, _pathSeconds, _overshoot = 1f, _airU0, _airU1;
+        float _fromX, _fromY, _toX, _toY, _pathSeconds, _overshoot = 1f, _airU0, _airU1, _settle = 1f;
         int _side = 1;
 
         public CatBody(TerrainGrid terrain, float x, float y)
@@ -164,11 +164,28 @@ namespace Window.Core
             _pathSeconds = path.Duration * scale;
             path.Sample(path.AirFrom, out _airU0, out _);
             path.Sample(path.AirTo, out _airU1, out _);
+            // 動きの終わりの、体がもう動かない所（着地して立っているだけの所）。進みたい入力があれば、ここで動きを終えて歩き出す
+            int n = path.U.Length, settle = n - 1;
+            while (settle > 0 && Math.Abs(path.U[settle - 1] - path.U[n - 1]) < 0.01f && Math.Abs(path.V[settle - 1] - path.V[n - 1]) < 0.01f
+                && Math.Abs(path.LiftAt((settle - 1) / (float)(n - 1))) < 0.005f) settle--;
+            _settle = Math.Max(path.AirTo, settle / (float)(n - 1));
             ManeuverProgress = 0f;
             Grounded = false;
             Squeezing = false;
             _started = true;
             return true;
+        }
+
+        /// <summary>
+        /// 始めたばかりの決まった動きを、途中（足が着いている間の進み具合）から始める。動きの頭の「歩いてきて止まる」所を
+        /// 飛ばすのに使う。体は今の位置から動き出し、終点は変わらない。
+        /// </summary>
+        public void Skip(float progress)
+        {
+            if (Maneuver == CatManeuver.None || ManeuverProgress > 0f || progress >= _path.AirFrom) return;
+            _path.Sample(progress, out float u, out _);
+            _fromX = X - _side * _path.NaturalDx * u;
+            ManeuverProgress = progress;
         }
 
         /// <summary>
@@ -224,7 +241,7 @@ namespace Window.Core
                 X = nx;
                 Y = ny;
                 AirTime += dt;
-                if (ManeuverProgress < 1f) return;
+                if (ManeuverProgress < 1f && !(ManeuverProgress >= _settle && Math.Abs(targetSpeed) > 0.01f)) return;
                 X = _toX;
                 Y = _toY;
                 Vy = 0f;
