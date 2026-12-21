@@ -918,5 +918,42 @@ namespace Window.Tests
             }
             Assert.AreEqual(CatManeuver.JumpOver, b.Maneuver);
         }
+        [Test]
+        public void CatStartsSteppingDownAsFarFromTheEdgeAsTheClipNeeds()
+        {
+            // 降りる絵が、端から遠い所（体の前端より 10cm 以上先に端がある所）で始まるときも、その距離で始める。
+            // 端を近くでしか探さないと、始めるのが遅れて、絵が端の先へずれる
+            var t = Ground(x => x < 5f ? 1f : 0.7f);
+            var b = new CatBody(t, 3.5f, 2f);
+            var over = ExactPath();
+            var down = StepDownPath();
+            down.Standoff = 0.42f;
+            for (float s = 0f; s < 6f && b.Maneuver == CatManeuver.None; s += Dt)
+            {
+                CatPilot.Act(t, b, over, down, true, true, 1, over);
+                if (b.Maneuver == CatManeuver.None) b.Step(t, Dt, 0.5f, 0f);
+            }
+            Assert.AreEqual(CatManeuver.JumpDown, b.Maneuver);
+            Assert.AreEqual(4.58f, b.X, 0.03f);
+            Assert.AreEqual(5f, b.ManeuverEdgeX, 0.05f);
+        }
+
+        [Test]
+        public void CatStillJumpsAShallowGapSeenFromFar()
+        {
+            // 遠くから端が見えても、向こう側に同じ高さの足場があれば、降りずに、近づいてから跳び越す
+            var t = Ground(x => x < 5f || x >= 5.5f ? 1f : 0.7f);
+            var b = new CatBody(t, 3.5f, 2f);
+            var over = ExactPath();
+            var down = StepDownPath();
+            down.Standoff = 0.42f;
+            for (float s = 0f; s < 6f && b.Maneuver == CatManeuver.None; s += Dt)
+            {
+                CatPilot.Act(t, b, over, down, true, true, 1, over);
+                if (b.Maneuver == CatManeuver.None) b.Step(t, Dt, 0.5f, 0f);
+            }
+            Assert.AreEqual(CatManeuver.JumpOver, b.Maneuver);
+            Assert.Greater(b.X, 4.65f);
+        }
     }
 }

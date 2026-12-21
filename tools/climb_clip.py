@@ -52,8 +52,8 @@ FPS = 24
 CLIPS = {
     "jumpup": dict(video="cat_5_stepup", stage="stepup", shape="up", first=30, ground=56, flight=66, last=116, pull=(56, 67), air_to=68,
                     speed=[(46, 2.0), (74, 1.4), (116, 5.0)], reach=0.3, touch=30e-4),
-    "jumpdown": dict(video="cat_5_stepdown2", stage="stepdown2", shape="down", first=24, ground=46, flight=58, last=92, air_to=68,
-                     speed=[(44, 2.5), (52, 1.3), (68, 1.5), (92, 3.0)], reach=-0.26),
+    "jumpdown": dict(video="cat_5_stepdown3", stage="stepdown2", shape="down", first=4, ground=44, flight=72, last=98, air_to=78,
+                     speed=[(12, 1.8), (24, 2.4), (46, 2.2), (70, 3.0), (86, 2.2), (98, 3.0)], reach=-0.26),
     "jumpover": dict(video="cat_5_pounce", stage="flat", shape="flat", first=42, ground=51, flight=68, last=79, air_to=70,
                     speed=[(50, 1.5), (68, 1.0), (79, 1.2)], reach=0.0),
     "scramble": dict(video="cat_5_climb", stage="wall", shape="up", first=2, ground=49, flight=60, last=134, pull=(99, 124), air_to=124,

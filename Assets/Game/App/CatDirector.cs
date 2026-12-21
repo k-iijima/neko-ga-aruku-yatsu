@@ -336,9 +336,11 @@ namespace Window.App
                 _fadeAt = _shownAt;
                 _fadeStart = Time;
                 // 足が着いたまま切り替わるときは、前の絵をその場に残す（着いた足は動かない）。跳ぶ・落ちるへの切り替えは、
-                // 体ごと動くので、前の絵も体に付いていかせる
-                bool Flying(CatClip c) => c == CatClip.Air || c == CatClip.Fall;
-                _fadeStays = !Flying(_shown) && !Flying(Motion.Clip);
+                // 体ごと動くので、前の絵も体に付いていかせる。段を使う動き（降りる、跳び乗るなど）は、歩きながら始まり、
+                // 歩きながら終わる。前の絵をその場に残すと、進んだ分だけ二重に見えるので、これも体に付いていかせる
+                bool Carried(CatClip c) => c == CatClip.Air || c == CatClip.Fall || c == CatClip.JumpUp || c == CatClip.JumpDown
+                    || c == CatClip.JumpOver || c == CatClip.Scramble || c == CatClip.Slip;
+                _fadeStays = !Carried(_shown) && !Carried(Motion.Clip);
                 // 歩きと、止まっている間の絵は、同じ姿勢に合わせてある（tools/pose_fit.py）。重ねると、頭やしっぽの数mm の
                 // 違いが二重に見えるので、重ねずに入れ替える
                 bool Standing(CatClip c) => c == CatClip.Walk || c == CatClip.Idle;

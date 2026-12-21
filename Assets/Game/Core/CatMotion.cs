@@ -349,8 +349,12 @@ namespace Window.Core
             }
 
             // 前で足場が切れているか
+            // 端は、体の前端から Near 先まで探す。降りる絵がそれより遠くから始まるときは、その距離まで探す（近くでしか
+            // 探さないと、始めるのが遅れて、絵が端の先へずれる）。遠くに見つけた端は、歩み寄って降りる動きにだけ使う
+            const float Near = 0.10f;
+            float look = down.Standoff > 0f ? Math.Max(Near, down.Standoff - half + 2f * Scan) : Near;
             float edge = float.NaN, ahead = 0f;
-            for (float d = -0.05f; d <= 0.10f; d += Scan)
+            for (float d = -0.05f; d <= look; d += Scan)
             {
                 if (body.Y - terrain.GroundBelow(front + side * d, body.Y + 0.05f) < CatBody.StepUp * 1.5f) continue;
                 // 足が落ちないほど細い割れ目は、足場の切れ目として扱わない
@@ -367,6 +371,7 @@ namespace Window.Core
             {
                 float far = terrain.GroundBelow(edge + side * d, body.Y + 0.3f);
                 if (Math.Abs(far - body.Y) > CatBody.StepUp) continue;
+                if (ahead > Near + 1e-4f) return false;            // 跳び越すのは、端の近くまで歩いてから
                 if (over != null)
                 {
                     if (!overReady && ahead > -0.05f + Scan * 1.5f) return false;
@@ -389,6 +394,7 @@ namespace Window.Core
                     return body.Begin(CatManeuver.JumpDown, down, stepX, stepFloor, side, edge, stepFloor);
                 }
             }
+            if (ahead > Near + 1e-4f) return false;
             if (over != null && over.Exact)
             {
                 // 高い段は、跳び越すのと同じ動きで、端から跳んで降りる。段から離れた所に着くので、体が段に重ならない
