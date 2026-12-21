@@ -42,6 +42,11 @@ namespace Window.Core
         /// 0 なら決まっていない。
         /// </summary>
         public float LandIn;
+        /// <summary>
+        /// 段を使う動きで、動きを始める所（段の縦の面から、体の真ん中まで。m）。動画の中でネコが立っていた所から取る。
+        /// ここから始めると、前足が動画と同じように面に掛かる。0 なら決まっていない。
+        /// </summary>
+        public float Standoff;
 
         public float LiftAt(float progress)
         {
@@ -174,18 +179,6 @@ namespace Window.Core
             Squeezing = false;
             _started = true;
             return true;
-        }
-
-        /// <summary>
-        /// 始めたばかりの決まった動きを、途中（足が着いている間の進み具合）から始める。動きの頭の「歩いてきて止まる」所を
-        /// 飛ばすのに使う。体は今の位置から動き出し、終点は変わらない。
-        /// </summary>
-        public void Skip(float progress)
-        {
-            if (Maneuver == CatManeuver.None || ManeuverProgress > 0f || progress >= _path.AirFrom) return;
-            _path.Sample(progress, out float u, out _);
-            _fromX = X - _side * _path.NaturalDx * u;
-            ManeuverProgress = progress;
         }
 
         /// <summary>

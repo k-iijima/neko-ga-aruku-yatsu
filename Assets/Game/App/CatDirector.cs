@@ -17,7 +17,6 @@ namespace Window.App
         const float FootSink = 0.012f, FootBack = 0.05f;
         const float PhaseSlack = 0.06f;               // 歩きの姿勢が、動きの最初の姿勢に「合っている」とみなす幅（1周を 1 として）
         const float Dissolve = 0.08f;                 // 動きを切り替えるとき、前の絵と重ねる秒数
-        const float PlantBlend = 0.04f;               // 足を面に合わせる置き方と、重心で置く置き方を入れ替える幅（進み具合）
 
         public struct Settings
         {
@@ -270,15 +269,6 @@ namespace Window.App
             float forward = 0f;
             float left = mirror ? Body.X - (w - clip.Meta.cx * cm) : Body.X - clip.Meta.cx * cm;
             float bottom = air ? Body.Y + _centreHeight - clip.Meta.cy * cm : Body.Y;
-            if (path && clip.Meta.foot_px != null && clip.Meta.foot_px.Length == n)
-            {
-                // いちばん下の足が面に着いている間は、重心でなく、その足を面の高さに合わせる。面は、空中に出る前は始めの面、
-                // 着いた後は終わりの面。体の高さ（重心の通り道）で合わせると、しゃがんだときに足が面に沈む
-                float t = Motion.Time, from = clip.Meta.air_from, to = clip.Meta.air_to;
-                float before = 1f - Mathf.InverseLerp(from - PlantBlend, from, t), after = Mathf.InverseLerp(to, to + PlantBlend, t);
-                float surface = t < (from + to) * 0.5f ? Body.ManeuverFromY : Body.ManeuverToY;
-                bottom = Mathf.Lerp(bottom, surface + clip.Meta.foot_px[frame] * cm - clip.Meta.cy * cm, Mathf.Max(before, after));
-            }
             if (path && clip.Meta.anchor_px != null && clip.Meta.anchor_px.Length == n * 6 && Body.Maneuver != CatManeuver.None)
             {
                 // よじ登る・届かずに落ちる。絵の決まった点を、場面の決まった点に固定して置く: 踏み切る前は立っていた所、

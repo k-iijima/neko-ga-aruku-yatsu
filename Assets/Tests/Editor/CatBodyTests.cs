@@ -828,5 +828,29 @@ namespace Window.Tests
             float waiting = Seconds(0f), pushing = Seconds(0.5f);
             Assert.AreEqual(0.6f, pushing / waiting, 0.05f);
         }
+
+        [Test]
+        public void CatCanWalkOnAfterSteppingDownCloseToTheStep()
+        {
+            // 降りる動きが、段のすぐ前（体が段に重なる所）に着くと言っていても、歩ける所に立つ
+            var t = Ground(x => x < 5f ? 1f : 0.7f);
+            var b = new CatBody(t, 3.5f, 2f);
+            var down = Path(0.7f, -0.3f);
+            down.Standoff = 0.2f;
+            down.LandIn = 0.1f;
+            for (float s = 0f; s < 6f && b.Maneuver == CatManeuver.None; s += Dt)
+            {
+                CatPilot.Act(t, b, down, down);
+                if (b.Maneuver == CatManeuver.None) b.Step(t, Dt, 0.5f, 0f);
+            }
+            Assert.AreEqual(CatManeuver.JumpDown, b.Maneuver);
+            Assert.AreEqual(4.8f, b.X, 0.03f);                  // 端から決まった距離で始める
+            Run(t, b, 1.5f, 0.5f);
+            Assert.AreEqual(CatManeuver.None, b.Maneuver);
+            float x = b.X;
+            Run(t, b, 0.5f, 0.5f);
+            Assert.Greater(b.X, x + 0.15f);
+            Assert.AreEqual(0.7f, b.Y, 0.03f);
+        }
     }
 }

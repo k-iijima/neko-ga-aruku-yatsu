@@ -9,7 +9,7 @@ namespace Window.App
     [Serializable]
     public sealed class CatClipMeta
     {
-        public float cx, cy, fps = 24f, ground_px_per_frame, mpp_scale = 1f, dx_px, dy_px, duration, air_accel_px, land_px;
+        public float cx, cy, fps = 24f, ground_px_per_frame, mpp_scale = 1f, dx_px, dy_px, duration, air_accel_px, land_px, standoff_px;
         public float air_from = 0.25f, air_to = 0.9f, enter_phase, exit_phase;
         public float[] path_u, path_v, foot_px, lift_px;
         /// <summary>
@@ -53,7 +53,7 @@ namespace Window.App
             return new CatPath
             {
                 Duration = Meta.duration, NaturalDx = Meta.dx_px * mpp, NaturalDy = Meta.dy_px * mpp, AirAccel = Meta.air_accel_px * mpp, AirFrom = Meta.air_from, AirTo = Meta.air_to,
-                U = Meta.path_u, V = Meta.path_v, Lift = Lift(mpp), LandIn = Meta.land_px * mpp,
+                U = Meta.path_u, V = Meta.path_v, Lift = Lift(mpp), LandIn = Meta.land_px * mpp, Standoff = Meta.standoff_px * mpp,
             };
         }
     }

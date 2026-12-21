@@ -1,27 +1,26 @@
-"""高い面に前足を掛ける動き（よじ登る、届かずに落ちる）の連番を作る。
+"""段や塀を使う動き（跳び乗る、降りる、跳ぶ、よじ登る、届かずに落ちる）の連番を作る。
 
-    python tools/climb_clip.py scramble      # data/video/cat_5_climb.mp4 → Assets/Generated/animation/cat_5p_scramble
-    python tools/climb_clip.py slip          # data/video/cat_5_slipwall.mp4 → Assets/Generated/animation/cat_5p_slip
+    python tools/climb_clip.py jumpup|jumpdown|jumpover|scramble|slip     # → Assets/Generated/animation/cat_5p_<名前>
 
-跳び乗る・降りるの絵（tools/video_frames.py --path）は、動画の中で体が通った道ごと使う。この動きでは、それができない。
-生成した動画は、跳ぶ間にネコを 1.2〜1.8倍に拡大する（面の高さを、ネコが登れる高さに合わせてしまう）。そこで、動画は
-姿勢の見本として使い、絵を置く位置は、動画の決まった点を場面の決まった点に固定して決める。
+元の動画は、青い床と青い段を写し込んで生成した物（tools/climb_stage.py）。段が絵の中にあるので、前足を掛ける角と、足を
+着く面が動画の中にあり、足と面の関係を動画が作る。ただし、体が通った道をそのまま使うことはできない。生成した動画は、
+跳ぶ間にネコを 1.2〜1.9倍に拡大する（「大きさを変えない」と指示しても変わる）。そこで、絵を置く位置は、動画の決まった点を
+場面の決まった点に固定して決め、ネコの拡大は、その点を中心に打ち消す（点を通る面との接点は、そこを中心に縮めてもずれない）。
 
-    踏み切る前      床の上の、ネコの立っていた所  →  踏み切る面の、ネコの立っていた所
-    前足を掛けた後  面の角                        →  登る面の角
-    （落ちる動きでは、着地の後も「立っていた所」）
+    形      踏み切る前に固定する点          着いた後に固定する点
+    up      床の上の、ネコの立っていた所    段の角（上端と縦の面の交わる所）         跳び乗る、よじ登る
+    down    段の上の、ネコの立っていた所    段の足元（縦の面と床の交わる所）         降りる
+    flat    床の上の、ネコの立っていた所    床の上の、ネコが着いて立った所           跳ぶ、跳び越す
+    slip    床の上の、ネコの立っていた所    段の角。落ちた後は、床の立っていた所     届かずに落ちる
 
-その間（跳んでいる間、落ちている間）は、2つの置き方をなめらかに混ぜる。面の高さが動画と違っても、足は床から、
-前足と後ろ足は面からずれない。meta.json には、コマごとに点の位置（anchor_px）と混ぜる割合（anchor_w）を書く。
+その間（跳んでいる間）は、2つの置き方をなめらかに混ぜる。段の高さや跳ぶ距離が動画と違っても、足は面からずれない。
+meta.json には、コマごとに2つの点の位置（anchor_px）と混ぜる割合（anchor_w）を書く。
 
 点は、コマごとに絵から拾わない。足を踏み替えるたびに「いちばん下の足」が入れ替わり、絵が 15〜24cm とぶ。
 カメラが止まっている動画なので、点は動画の画面の上の決まった所とし、コマごとの絵の切り出し位置から、絵の中の位置を求める。
 着いている足は、動画の中で止まっているとおりに、場面でも止まる。
 
-どちらの動画も、青い床と青い塀を写し込んで作った（tools/climb_stage.py）。塀が絵の中にあるので、ぶら下がる間に
-腹が面に付き、後ろ足が面を押す。面の角は画面の決まった所にあり、ネコの拡大は角を中心に打ち消す（角を通る2つの面との
-接点は、角を中心に縮めてもずれない）。届かずに落ちる動きでは、面の角を、場面の面の上端より少し下に当てる（前足が
-上端に届かない）。
+動画は頭の近くから使う。最初のコマは渡した止め絵（歩く姿勢）なので、歩きの絵からつながりやすい。
 """
 import json
 import sys
@@ -31,6 +30,7 @@ import cv2
 import numpy as np
 
 from frame_morph import between, premultiply, unpremultiply
+from climb_stage import PX_PER_M, STAGES
 from video_frames import back_height
 
 ROOT = Path(__file__).resolve().parent.parent
@@ -38,19 +38,29 @@ ANIM = ROOT / "Assets" / "Generated" / "animation"
 BASE_MPP = 0.00065
 FPS = 24
 
-# 動画のコマ番号で決める区切り。ground: 踏み切るまで。flight: 前足が面に届くまで。hang: 前足を掛けている間。
-# rise: 落ちて足が着くまで（落ちる動きだけ）。zoom: ネコが拡大される区間。
-# speed: (このコマまで, 早回し) の並び。生成した動画はゆっくりなので、区間ごとに速める。
-# よじ登る動画は頭から使う。最初のコマは渡した止め絵（歩く姿勢）なので、歩きの絵からつながりやすい。そこから面を
-# 見上げるまでは、早回しにする
+# 動画のコマ番号で決める区切り。
+#   first, last  使う範囲
+#   ground       踏み切るまで（ここまでは、踏み切る前の点に固定する）
+#   flight       着くまで（ここからは、着いた後の点に固定する。間は混ぜる）
+#   hang, rise   届かずに落ちる動きだけ。hang まで角に固定し、rise までに床の点へ戻す
+#   pull         up の形だけ。体（当たり判定の位置）を、ぶら下がる高さから面の上へ上げる区間
+#   air_to       足が着いて、体がもう進まなくなる所
+#   speed        (このコマまで, 早回し) の並び。生成した動画はゆっくりなので、区間ごとに速める
+#   reach        通り道の目安にする、段の高さ（m）
 CLIPS = {
-    "scramble": dict(video="cat_5_climb", lands=True, first=2, ground=49, flight=60, hang=134, rise=134, last=134, zoom=(40, 60),
-                     speed=[(28, 3.0), (38, 2.0), (60, 1.0), (99, 1.7), (124, 1.3), (134, 1.5)]),
-    "slip": dict(video="cat_5_slipwall", lands=False, first=2, ground=53, flight=66, hang=80, rise=104, last=132, zoom=(40, 60),
-                 speed=[(28, 3.0), (40, 2.0), (66, 1.0), (80, 1.2), (104, 2.0), (132, 1.6)]),
+    "jumpup": dict(video="cat_5_stepup", stage="stepup", shape="up", first=30, ground=56, flight=66, last=74, pull=(56, 67), air_to=68,
+                    speed=[(46, 2.0), (74, 1.4)], reach=0.3),
+    "jumpdown": dict(video="cat_5_stepdown", stage="stepdown", shape="down", first=28, ground=48, flight=64, last=84, air_to=74,
+                    speed=[(45, 2.0), (70, 1.4), (84, 1.8)], reach=-0.3),
+    "jumpover": dict(video="cat_5_pounce", stage="flat", shape="flat", first=42, ground=51, flight=68, last=79, air_to=70,
+                    speed=[(50, 1.5), (68, 1.0), (79, 1.2)], reach=0.0),
+    "scramble": dict(video="cat_5_climb", stage="wall", shape="up", first=2, ground=49, flight=60, last=134, pull=(99, 124), air_to=124,
+                    speed=[(28, 3.0), (38, 2.0), (60, 1.0), (99, 1.7), (124, 1.3), (134, 1.5)], reach=1.4),
+    "slip": dict(video="cat_5_slipwall", stage="wall", shape="slip", first=2, ground=53, flight=66, hang=80, rise=104, last=132, air_to=104,
+                    speed=[(28, 3.0), (40, 2.0), (66, 1.0), (80, 1.2), (104, 2.0), (132, 1.6)], reach=1.4),
 }
-HANG_U, HANG_V = 0.5, 0.72      # 前足を掛けている間の、体（足元の真ん中）の位置。始点から終点までの割合
-REACH = 1.4                      # 通り道の目安にする、登る高さ（m）
+MIN_LAND = 0.255                 # 降りた先で、段の面から体の真ん中まで空ける距離（m）。体の幅の半分（CatBody.Width）と、少しの余裕
+HANG_U, HANG_V = 0.5, 0.72      # up の形で、前足を掛けている間の、体（足元の真ん中）の位置。始点から終点までの割合
 SLIP_LIFT = 0.9                  # 届かずに落ちる動きで、体がいちばん上がる高さ（m）
 
 
@@ -68,15 +78,12 @@ def key_wall(bgr: np.ndarray) -> np.ndarray:
     return np.clip(np.dstack([b2, g2, r, alpha * 255.0]), 0, 255).astype(np.uint8)
 
 
-def wall_lines(bgr: np.ndarray) -> tuple:
-    """青い塀の手前の面（x）、上端（y）、床の上端（y）。画面の画素。ネコが掛からない所で測る。"""
-    f = bgr.astype(np.int32)
-    blue = (f[..., 0] - np.maximum(f[..., 1], f[..., 2])) > 40
-    h, w = blue.shape
-    top = int(np.nonzero(blue[:, w - 80:w - 20].mean(axis=1) > 0.5)[0].min())
-    floor = int(np.nonzero(blue[:, 5:40].mean(axis=1) > 0.5)[0].min())
-    face = int(np.nonzero(blue[(top + floor) // 2 - 20:(top + floor) // 2 + 20].mean(axis=0) > 0.5)[0].min())
-    return float(face), float(top), float(floor)
+def torso_size(a: np.ndarray) -> float:
+    """胴の大きさ（面積の平方根、画素）。輪郭から、しっぽと脚のような細い所を削った、いちばん大きい塊。"""
+    r = max(3, int(0.11 * float(a.sum()) ** 0.5))
+    kernel = cv2.getStructuringElement(cv2.MORPH_ELLIPSE, (2 * r + 1, 2 * r + 1))
+    n, _, stats, _ = cv2.connectedComponentsWithStats(cv2.morphologyEx(a.astype(np.uint8), cv2.MORPH_OPEN, kernel))
+    return float(stats[1:, 4].max()) ** 0.5 if n > 1 else float(a.sum()) ** 0.5
 
 
 def smooth(k: float) -> float:
@@ -85,13 +92,13 @@ def smooth(k: float) -> float:
 
 
 def weights(c: dict, t: float) -> tuple:
-    """動画の時刻（コマ）t での、2つの点（立っていた所、面の角）の割合。3つめは使わない（0）。"""
+    """動画の時刻（コマ）t での、2つの点（踏み切る前の点、着いた後の点）の割合。3つめは使わない（0）。"""
     if t <= c["ground"]:
         return 1.0, 0.0, 0.0
     if t <= c["flight"]:
         k = smooth((t - c["ground"]) / (c["flight"] - c["ground"]))
         return 1.0 - k, k, 0.0
-    if t <= c["hang"]:
+    if c["shape"] != "slip" or t <= c["hang"]:
         return 0.0, 1.0, 0.0
     k = smooth((t - c["hang"]) / max(1e-3, c["rise"] - c["hang"]))
     return k, 1.0 - k, 0.0
@@ -112,22 +119,22 @@ def main() -> None:
     area = np.array([float(alpha(i).sum()) ** 0.5 for i in range(len(raw))])
     area = cv2.GaussianBlur(area.reshape(-1, 1).astype(np.float32), (1, 9), 0).ravel()
 
-    # 大きさ。基準は動画の頭（渡した止め絵と同じ大きさ）。立っている間のゆっくりした拡大は面積で追い、跳ぶ間は時間で
-    # なめらかにつなぎ、前足を掛けた後は一定とみなす。終わりの倍率は、立った姿勢の背中の高さの比と、面積の比の間を取る
-    # （生成した動画は、始めと終わりで体つきが少し違う）
-    base = range(0, 4)
-    start_back = float(np.median([back_height(raw[i]) for i in base]))
+    # 大きさ。基準は動画の頭（渡した止め絵と同じ大きさ）。ネコは、歩いている間から少しずつ、跳ぶ間には大きく拡大される。
+    # コマごとの倍率は、胴（しっぽと脚を削った塊）の面積から取る。体を伸ばしたり立ち上がったりしても、胴の大きさは
+    # ほとんど変わらない。終わりの倍率だけは、立った姿勢の背中の高さの比と、輪郭の面積の比の間に合わせる（歩きの絵と
+    # 大きさをそろえるため。胴から取った値との差は 5% 以内）
+    torso = np.array([torso_size(alpha(i)) for i in range(len(raw))], np.float32)
+    torso = cv2.GaussianBlur(torso.reshape(-1, 1), (1, 9), 0).ravel() / float(np.median(torso[:4]))
+    start_back = float(np.median([back_height(raw[i]) for i in range(0, 4)]))
     end_back = float(np.median([back_height(raw[i]) for i in range(c["last"] - 4, c["last"] + 1)]))
     by_area = float(np.median(area[c["last"] - 4:c["last"] + 1]) / np.median(area[:4]))
     grown = float(np.sqrt(end_back / start_back * by_area))
-    z0, z1 = c["zoom"]
-    print(f"拡大: 背中の高さで {end_back / start_back:.2f} 倍、面積で {by_area:.2f} 倍 → {grown:.2f} 倍")
+    fix = grown / float(torso[c["last"]])
+    print(f"拡大: 終わりは、背中の高さで {end_back / start_back:.2f} 倍、面積で {by_area:.2f} 倍、胴で {torso[c['last']]:.2f} 倍 → {grown:.2f} 倍")
 
     def zoom(t: float) -> float:
-        early = float(np.interp(min(t, z0), np.arange(len(area)), area) / np.median(area[:4]))
-        if t <= z0:
-            return early
-        return early + (grown - early) * smooth((t - z0) / (z1 - z0))
+        k = min(1.0, max(0.0, (t - c["first"]) / (c["last"] - c["first"])))
+        return float(np.interp(t, np.arange(len(torso)), torso)) * (1.0 + (fix - 1.0) * k)
 
     # 使うコマ。区間ごとの早回しで、動画の時刻を飛ばしながら選ぶ
     times, t = [], float(c["first"])
@@ -135,18 +142,30 @@ def main() -> None:
         times.append(t)
         t += next(s for until, s in c["speed"] if t < until or until == c["speed"][-1][0])
 
-    # 固定する点（動画の画面の画素）
+    # 固定する点（動画の画面の画素）。段の形は、最初の1コマを描いた寸法から分かる（動画は、その絵の何倍かの画素数）
+    stage = STAGES[c["stage"]]
+    k = source[0].shape[1] / stage["size"][0]
+    px_per_m = PX_PER_M * k
+    floor, face, top = stage["floor"] * k, stage["face"] * k, (stage["floor"] - stage["step"] * PX_PER_M) * k
     centre0 = float(np.nonzero(alpha(c["first"]))[1].mean())
     centre1 = float(np.nonzero(alpha(c["last"]))[1].mean())
-    face, top, floor0 = wall_lines(source[0])
-    corner = np.array([face, top])
-    print(f"塀: 手前の面 x={face:.0f}、上端 y={top:.0f}、床 y={floor0:.0f}（高さ {floor0 - top:.0f} 画素）")
-    middle = (c["flight"] + c["hang"]) * 0.5
+    shape = c["shape"]
+    before = (centre0, top if shape == "down" else floor)
+    after = (face, floor) if shape == "down" else (centre1, floor) if shape == "flat" else (face, top)
+    middle = (c["flight"] + c.get("hang", c["last"])) * 0.5
 
     def points(t: float) -> np.ndarray:
-        """その時刻の、立っていた所、面の角（または前足の先）、予備の点（動画の画面の画素）。"""
-        stand = (centre0, floor0) if c["lands"] or t < middle else (centre1, floor0)
-        return np.array([stand, corner, corner], np.float32)
+        """その時刻の、踏み切る前の点、着いた後の点、予備の点（動画の画面の画素）。"""
+        stand = (centre1, floor) if shape == "slip" and t >= middle else before
+        return np.array([stand, after, after], np.float32)
+
+    # 段の中（青い所）に重なって写るネコの画素。動画のネコは、段の手前の角にしがみついたり、段の前へ降りたりする
+    def inside(i: int) -> float:
+        if stage["step"] <= 0:
+            return 0.0
+        ys, xs = np.nonzero(alpha(i))
+        block = (ys > top + 4) & (ys < floor) & ((xs > face + 4) if stage["side"] > 0 else (xs < face - 4))
+        return float(block.sum()) / px_per_m ** 2
 
     size = (1400, 1400)
     picked, marks = [], []
@@ -183,6 +202,7 @@ def main() -> None:
     centre = lambda f: float(np.nonzero(f[..., 3] > 128)[1].mean())
     cx0 = centre(frames[0])
 
+    over = np.interp(stamps, np.arange(len(raw)), [inside(i) for i in range(len(raw))])
     # 始めの立った姿勢の背中の高さを、歩きの絵と同じ実寸にする
     ref = ANIM / "cat_5p_walk"
     ref_scale = json.loads((ref / "meta.json").read_text(encoding="utf-8"))["mpp_scale"]
@@ -201,51 +221,82 @@ def main() -> None:
     ys0 = np.nonzero(frames[0][..., 3] > 128)[0]
     meta = {
         "cx": cx0, "cy": float(height - 1 - ys0.mean()), "fps": FPS * 2, "ground_px_per_frame": 0.0, "mpp_scale": mpp_scale,
-        "duration": n / (FPS * 2.0), "air_accel_px": 0.0, "air_from": progress(c["ground"]), "air_to": progress(c["rise"]),
+        "duration": n / (FPS * 2.0), "air_accel_px": 0.0, "air_from": progress(c["ground"]), "air_to": progress(c["air_to"]),
         "anchor_px": [float(v) for row in np.hstack(anchors) for v in row],
         "anchor_w": [float(v) for row in w for v in row],
         # いちばん前に出ている所（絵の左からの画素）。踏み切る前に、鼻先が面の中へ入らないようにするのに使う
         "front_px": [float(np.nonzero((f[..., 3] > 128).any(axis=0))[0].max()) for f in frames],
     }
-    # 動画のネコは、塀の手前の角にしがみつく（前脚と後ろ足が、塀の面に重なって写る）。重なるコマは、場面でも
-    # 塀の面より手前に描く。重なりは、面の角から先で、上端より下にある画素で測る
-    over = np.zeros(n)
-    for i, f in enumerate(frames):
-        ys, xs = np.nonzero(f[..., 3] > 128)
-        x = (xs - anchors[1][i, 0]) * mpp
-        y = (height - 1 - ys - anchors[1][i, 1]) * mpp
-        over[i] = float(((x > 0.005) & (y < -0.005)).sum()) * mpp * mpp * w[i, 1]
-    near = (over > 2e-4).astype(np.float32).reshape(-1, 1)             # 2cm² より多く重なる
+    # 段に重なって写るコマは、場面でも段の面より手前に描く（奥に描くと、重なった所が段に隠れる）。2平方cm より多く重なるコマ
+    near = (over > 2e-4).astype(np.float32).reshape(-1, 1)
     near = cv2.GaussianBlur(cv2.dilate(near, np.ones((13, 1), np.uint8)), (1, 13), 0).ravel()
     meta["near"] = [float(v) for v in near]
-    print(f"塀の面に重なるコマ: {int((over > 2e-4).sum())} 枚（最大 {over.max() * 1e4:.0f} 平方cm）、最後に重なるのは {int(np.nonzero(over > 2e-4)[0].max())} コマ目")
-    if c["lands"]:
-        # 登った後に立つ所は、面の角から、最後のコマの体の真ん中まで。歩きの絵は、ここに体の真ん中を置いて続ける
-        land = (centre(frames[-1]) - anchors[1][-1, 0]) * mpp
-        meta.update(dx_px=0.3 / mpp, dy_px=REACH / mpp, land_px=land / mpp, air_to=progress(c["speed"][-2][0]),
-                    path_u=[float(v) for v in w[:, 1] * HANG_U], path_v=[float(v) for v in w[:, 1] * HANG_V])
-        # 体の通り道は、ぶら下がる高さから、最後の区間で面の上まで上げる
-        up = np.array([smooth((t - c["speed"][1][0]) / (c["speed"][2][0] - c["speed"][1][0])) for t in stamps])
-        meta["path_u"] = [float(v) for v in w[:, 1] * (HANG_U + (1 - HANG_U) * up)]
-        meta["path_v"] = [float(v) for v in w[:, 1] * (HANG_V + (1 - HANG_V) * up)]
-        print(f"登った後に立つ所: 角から {land * 100:.1f}cm")
+    b1 = w[:, 1]
+    if shape == "up":
+        # 体（当たり判定の位置）の通り道。ぶら下がる高さから、pull の区間で面の上まで上げる。登った後に立つ所は、
+        # 面の角から、最後のコマの体の真ん中まで。歩きの絵は、ここに体の真ん中を置いて続ける
+        up = np.array([smooth((t - c["pull"][0]) / (c["pull"][1] - c["pull"][0])) for t in stamps])
+        meta.update(path_u=[float(v) for v in b1 * (HANG_U + (1 - HANG_U) * up)], path_v=[float(v) for v in b1 * (HANG_V + (1 - HANG_V) * up)])
+    elif shape == "slip":
+        meta.update(path_u=[0.0] * n, path_v=[0.0] * n, lift_px=[float(v) for v in b1 * SLIP_LIFT / mpp])
+    elif shape == "down":
+        meta.update(path_u=[float(v) for v in b1], path_v=[float(v) for v in b1])
     else:
-        meta.update(dx_px=0.0, dy_px=0.0, path_u=[0.0] * n, path_v=[0.0] * n, lift_px=[float(v) for v in w[:, 1] * SLIP_LIFT / mpp])
+        # 平らな所で跳ぶ。体の高さは、いちばん下の足が床からどれだけ離れているか
+        low = np.array([max(0.0, floor - np.nonzero(alpha(int(round(t))))[0].max()) / zoom(t) for t in stamps])
+        low = cv2.GaussianBlur(low.reshape(-1, 1).astype(np.float32), (1, 9), 0).ravel()
+        meta.update(path_u=[float(v) for v in b1], path_v=[0.0] * n, lift_px=[float(v) for v in low])
+        print(f"跳ぶ高さ: 足の下 最大 {low.max() * mpp * 100:.0f}cm")
+    meta.update(dx_px=0.0, dy_px=(0.0 if shape in ("slip", "flat") else c["reach"] / mpp))
+    standoff = (anchors[1][0, 0] - anchors[0][0, 0]) * mpp      # 動きを始める所。段の面から、体の真ん中まで
+    if shape == "down":
+        # 動画のネコは、段のすぐ前に降りる（腰が段に重なって写る）。場面では体が段に重なれないので、重ならない所まで、
+        # 着いた後の置き方を段から離す
+        land = (centre(frames[-1]) - anchors[1][-1, 0]) * mpp
+        if land < MIN_LAND:
+            anchors[1][:, 0] -= (MIN_LAND - land) / mpp
+            meta["anchor_px"] = [float(v) for row in np.hstack(anchors) for v in row]
+            # 段に重なるかどうかも、離した後の置き方で測り直す（段の面より手前で、段の上端より下にある画素）
+            block = np.zeros(n)
+            for i, f in enumerate(frames):
+                ys, xs = np.nonzero(f[..., 3] > 128)
+                x = w[i, 0] * ((xs - anchors[0][i, 0]) * mpp - standoff) + w[i, 1] * (xs - anchors[1][i, 0]) * mpp
+                y = w[i, 0] * ((height - 1 - ys - anchors[0][i, 1]) * mpp + stage["step"]) + w[i, 1] * (height - 1 - ys - anchors[1][i, 1]) * mpp
+                block[i] = float(((x < -0.005) & (y < stage["step"] - 0.005)).sum()) * mpp * mpp
+            near = (block > 2e-4).astype(np.float32).reshape(-1, 1)
+            near = cv2.GaussianBlur(cv2.dilate(near, np.ones((13, 1), np.uint8)), (1, 13), 0).ravel()
+            meta["near"] = [float(v) for v in near]
+            print(f"降りる所を、段から {(MIN_LAND - land) * 100:.1f}cm 離す")
+    if shape in ("up", "down"):
+        land = (centre(frames[-1]) - anchors[1][-1, 0]) * mpp
+        meta.update(land_px=land / mpp, standoff_px=standoff / mpp)
+        print(f"始める所: 面から {standoff * 100:.1f}cm 手前。着いた後に立つ所: 面から {land * 100:.1f}cm 先")
     (out / "meta.json").write_text(json.dumps(meta), encoding="utf-8")
     print(f"{kind}: {n} 枚、{meta['duration']:.2f} 秒、1画素は基準の {mpp_scale:.3f} 倍（{mpp * 1000:.2f}mm）、枠 {frames[0].shape[1]}x{height}")
 
-    # 確かめ用: 高さ REACH の段に置いた絵を並べる（shots/climb_<名前>.jpg）。1m を 260画素に
+    # 確かめ用: 動画と同じ形の段に置いた絵を並べる（shots/climb_<名前>.jpg）。1m を 260画素に
     step, pick, k = max(1, n // 27), [], mpp * 260
-    W, H = 520, 560
+    W, H = 620, 560
+    reach = stage["step"] * (1 if shape != "down" else -1) if shape != "flat" else 0.0
     for i in range(0, n, step):
         f = cv2.resize(frames[i], None, fx=k, fy=k, interpolation=cv2.INTER_AREA)
-        gx, gy, edge, top = 170, 510, 240, 510 - int(REACH * 260)
         img = np.full((H, W, 3), (150, 170, 150), np.uint8)
-        cv2.rectangle(img, (edge, top), (W, H), (120, 120, 120), -1)
-        cv2.rectangle(img, (0, gy), (W, H), (120, 120, 120), -1)
-        hook = (edge, top) if c["lands"] else (edge - 3, top + 31)
-        px = w[i, 0] * (gx - anchors[0][i, 0] * k) + w[i, 1] * (hook[0] - anchors[1][i, 0] * k)
-        py = w[i, 0] * (gy + anchors[0][i, 1] * k) + w[i, 1] * (hook[1] + anchors[1][i, 1] * k)
+        gy, edge = (510, 240) if shape != "down" else (510 - int(stage["step"] * 260), 300)
+        if shape == "down":
+            cv2.rectangle(img, (0, gy), (edge, H), (120, 120, 120), -1)
+            cv2.rectangle(img, (0, 510), (W, H), (120, 120, 120), -1)
+            a_at, b_at = (edge - int(meta["standoff_px"] * k), gy), (edge, 510)
+        elif shape == "flat":
+            cv2.rectangle(img, (0, gy), (W, H), (120, 120, 120), -1)
+            a_at, b_at = (120, gy), (120 + int(0.9 * 260), gy)
+        else:
+            top_y = gy - int(stage["step"] * 260)
+            cv2.rectangle(img, (edge, top_y), (W, H), (120, 120, 120), -1)
+            cv2.rectangle(img, (0, gy), (W, H), (120, 120, 120), -1)
+            a_at = (edge - int(meta.get("standoff_px", 0.27 / mpp) * k) if shape == "up" else edge - 70, gy)
+            b_at = (edge, top_y) if shape == "up" else (edge - 3, top_y + 31)
+        px = w[i, 0] * (a_at[0] - anchors[0][i, 0] * k) + w[i, 1] * (b_at[0] - anchors[1][i, 0] * k)
+        py = w[i, 0] * (a_at[1] + anchors[0][i, 1] * k) + w[i, 1] * (b_at[1] + anchors[1][i, 1] * k)
         left, bottom = int(round(px)), int(round(py))
         y_top = bottom - f.shape[0]
         xa, ya = max(0, left), max(0, y_top)
@@ -254,8 +305,8 @@ def main() -> None:
             part = f[ya - y_top:yb - y_top, xa - left:xb - left]
             al = part[..., 3:4] / 255.0
             img[ya:yb, xa:xb] = (part[..., :3] * al + img[ya:yb, xa:xb] * (1 - al)).astype(np.uint8)
-        cv2.putText(img, f"{i} t{stamps[i]:.0f}", (6, 20), cv2.FONT_HERSHEY_SIMPLEX, 0.55, (255, 255, 255), 2)
-        pick.append(cv2.resize(img, (347, 374)))
+        cv2.putText(img, f"{i} t{stamps[i]:.0f}" + (" N" if near[i] > 0.5 else ""), (6, 20), cv2.FONT_HERSHEY_SIMPLEX, 0.55, (255, 255, 255), 2)
+        pick.append(cv2.resize(img, (372, 336)))
     while len(pick) % 7:
         pick.append(np.zeros_like(pick[0]))
     (ROOT / "shots").mkdir(exist_ok=True)
