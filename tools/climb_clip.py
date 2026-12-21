@@ -15,8 +15,16 @@
 その間（跳んでいる間、体を引き上げる間）は、2つの置き方をなめらかに混ぜる。面の高さが動画と違っても、足と前足は
 面からずれない。meta.json には、コマごとに3つの点の位置（anchor_px）と混ぜる割合（anchor_w）を書く。
 
-ネコの大きさは、跳ぶ前と、前足を掛けた後で、それぞれ一定とみなす（その間、前足の先は画面の同じ所に止まっていて、
-カメラは動いていない）。跳んでいる間の拡大は、体の面積の増え方に沿わせる。
+3つの点は、コマごとに絵から拾わない。足を踏み替えるたびに「いちばん下の足」が入れ替わり、絵が 15〜24cm とぶ。
+カメラは、跳ぶ前と、前足を掛けた後で、それぞれ止まっている（前足の先が画面の同じ所に止まっている）。そこで、点は
+動画の画面の上の決まった所（床の高さ、前足の止まった所）とし、コマごとの絵の切り出し位置から、絵の中の位置を求める。
+着いている足は、動画の中で止まっているとおりに、場面でも止まる。
+
+ネコの大きさは、跳ぶ前と、前足を掛けた後で、それぞれ一定とみなす。跳んでいる間の拡大は、体の面積の増え方に沿わせる。
+拡大の倍率は、始めと終わりの立った姿勢の、背中の高さの比と、面積の平方根の比の間を取る（生成した動画は、始めと終わりで
+体つきが少し違い、高さで合わせると体が 14% 小さく、面積で合わせると背が 17% 高くなる）。
+
+体を引き上げる間、後ろ脚が面の角より下を通るコマがある（面にめり込んで見える）。その分だけ絵を上へずらす。
 """
 import json
 import sys
@@ -44,6 +52,7 @@ CLIPS = {
     "slip": dict(video="cat_5_slip", first=6, ground=14, flight=34, hang=52, rise=72, last=96, zoom=(12, 28),
                  speed=dict(ground=1.0, flight=1.4, hang=1.2, rise=1.6, stand=1.6), lands_on_top=False),
 }
+PAW_OVER, PAW_UP, LAND_IN = 0.05, 0.015, 0.305   # CatDirector と CatPilot の値と同じにする（前足の先の位置、着地する所）
 HANG_U, HANG_V = 0.5, 0.72      # 前足を掛けている間の、体（足元の真ん中）の位置。始点から終点までの割合
 REACH = 1.4                      # 通り道の目安にする、登る高さ（m）
 SLIP_LIFT = 0.9                  # 届かずに落ちる動きで、体がいちばん上がる高さ（m）
@@ -69,20 +78,10 @@ def weights(c: dict, t: float) -> tuple:
     return (0.0, 0.0, 1.0) if c["lands_on_top"] else (1.0, 0.0, 0.0)
 
 
-def rear_foot(a: np.ndarray) -> tuple:
-    """後ろ足の先（いちばん下の画素のうち、体の真ん中より後ろ）。x は左から、y は下端からの画素。"""
+def tip(a: np.ndarray) -> tuple:
+    """いちばん前に出ている所（前足の先）。画面の画素。"""
     ys, xs = np.nonzero(a)
-    low = ys > ys.max() - 8
-    back = low & (xs < xs.mean())
-    pick = back if back.any() else low
-    return float(xs[pick].mean()), float(a.shape[0] - 1 - ys.max())
-
-
-def front_paw(a: np.ndarray) -> tuple:
-    """前足の先（いちばん前に出ている所）。"""
-    ys, xs = np.nonzero(a)
-    tip = xs > xs.max() - 6
-    return float(xs.max()), float(a.shape[0] - 1 - ys[tip].mean())
+    return float(xs.max()), float(ys[xs > xs.max() - 6].mean())
 
 
 def main() -> None:
@@ -100,7 +99,9 @@ def main() -> None:
     # 大きさ。跳ぶ前は 1、前足を掛けた後は、終わりの立った姿勢の背中の高さから決める
     start_back = float(np.median([back_height(f) for f in raw[c["first"] - 4:c["first"] + 1]]))
     end_back = float(np.median([back_height(f) for f in raw[c["last"] - 4:c["last"] + 1]]))
-    grown = end_back / start_back
+    by_area = float(np.median(area[c["last"] - 4:c["last"] + 1]) / np.median(area[c["first"] - 4:c["first"] + 1]))
+    grown = float(np.sqrt(end_back / start_back * by_area))
+    print(f"拡大: 背中の高さで {end_back / start_back:.2f} 倍、面積で {by_area:.2f} 倍 → {grown:.2f} 倍")
     z0, z1 = c["zoom"]
 
     def zoom(t: float) -> float:
@@ -120,13 +121,29 @@ def main() -> None:
             continue
         seg = "ground" if t < c["ground"] else "flight" if t < c["flight"] else "hang" if t < c["hang"] else "rise" if t < c["rise"] else "stand"
         t += c["speed"][seg]
+    # 固定する点（動画の画面の画素）。床の高さは、立っている間のいちばん下の画素。体の真ん中は、最初と最後のコマの重心
+    alpha = lambda i: raw[i][..., 3] > 128
+    floor0 = float(np.median([np.nonzero(alpha(i))[0].max() for i in range(c["first"], c["ground"])]))
+    floor1 = float(np.median([np.nonzero(alpha(i))[0].max() for i in range(c["last"] - 6, c["last"] + 1)]))
+    centre0 = float(np.nonzero(alpha(c["first"]))[1].mean())
+    centre1 = float(np.nonzero(alpha(c["last"]))[1].mean())
+    held = range(c.get("skip", (0, c["flight"]))[1], c["hang"] + 1)
+    paw = np.median([tip(alpha(i)) for i in held], axis=0)
+    middle = (c["flight"] + c["hang"]) * 0.5
+
+    def points(t: float) -> np.ndarray:
+        """その時刻の、踏み切る足、前足、着地する足の点（動画の画面の画素）。"""
+        start = (centre0, floor0) if c["lands_on_top"] or t < middle else (centre1, floor1)
+        return np.array([start, paw, (centre1, floor1)], np.float32)
+
     size = (900, 900)
-    picked = []
+    picked, marks = [], []
     for t in times:
         f = raw[int(round(t))]
         s = 1.0 / zoom(t)
         f = cv2.resize(f, None, fx=s, fy=s, interpolation=cv2.INTER_AREA)
         ys, xs = np.nonzero(f[..., 3] > 128)
+        crop = np.array([max(0, xs.min() - 4), ys.min()], np.float32)
         f = f[ys.min():ys.max() + 1, max(0, xs.min() - 4):xs.max() + 5]
         canvas = np.zeros((size[1], size[0], 4), np.uint8)
         # 置き場所は仮（後で3つの点で決め直す）。コマの間を埋めるときに体が大きく動かないよう、体の重心をそろえておく
@@ -134,6 +151,7 @@ def main() -> None:
         ox, oy = int(size[0] / 2 - xs.mean()), int(size[1] / 2 - ys.mean())
         canvas[oy:oy + f.shape[0], ox:ox + f.shape[1]] = f
         picked.append(canvas)
+        marks.append(points(t) * s - crop + (ox, oy))
     # コマの間を埋めて 2倍にする（画面は 1秒60回描く。1秒24コマのままだと、がたつく）
     frames = [unpremultiply(f) for f in between([premultiply(f) for f in picked], 2, False)]
     stamps = np.interp(np.arange(len(frames)) / 2.0, np.arange(len(times)), times)
@@ -143,23 +161,40 @@ def main() -> None:
     x0, y0 = min(b[0] for b in boxes) - 2, min(b[1] for b in boxes) - 2
     x1, y1 = max(b[0] + b[2] for b in boxes) + 2, max(b[1] + b[3] for b in boxes) + 2
     frames = [f[y0:y1, x0:x1] for f in frames]
-    feet = np.array([rear_foot(f[..., 3] > 128) for f in frames])
-    paws = np.array([front_paw(f[..., 3] > 128) for f in frames])
     w = np.array([weights(c, t) for t in stamps])
+    # 間を埋めたコマの点は、前後のコマの点の間を取る。絵の左下からの画素に直す（x は左から、y は下から）
+    marks = np.array(marks)
+    at = np.arange(len(frames)) / 2.0
+    marks = np.stack([[np.interp(at, np.arange(len(times)), marks[:, k, j]) for j in range(2)] for k in range(3)])   # 点, 軸, コマ
+    height = frames[0].shape[0]
+    start = np.stack([marks[0, 0] - x0, height - 1 - (marks[0, 1] - y0)], axis=1)
+    paws = np.stack([marks[1, 0] - x0, height - 1 - (marks[1, 1] - y0)], axis=1)
+    end = np.stack([marks[2, 0] - x0, height - 1 - (marks[2, 1] - y0)], axis=1)
     cx0 = float(np.nonzero(frames[0][..., 3] > 128)[1].mean())
-    cxn = float(np.nonzero(frames[-1][..., 3] > 128)[1].mean())
-    # 踏み切る足は、最初のコマで体の真ん中が「立っていた所」に来るように、着地する足は、最後のコマで体の真ん中が
-    # 「着地する所」に来るように、ずらして書く
-    start = feet.copy()
-    start[:, 0] -= feet[0, 0] - cx0
-    end = feet.copy()
-    end[:, 0] -= feet[-1, 0] - cxn
 
     ref = ANIM / "cat_5p_walk"
     ref_scale = json.loads((ref / "meta.json").read_text(encoding="utf-8"))["mpp_scale"]
     ref_back = np.median([back_height(cv2.imread(str(f), cv2.IMREAD_UNCHANGED)) for f in sorted(ref.glob("*.png"))[::4]])
     mpp_scale = float(ref_scale * ref_back / start_back)
     mpp = BASE_MPP * mpp_scale
+
+    if c["lands_on_top"]:
+        # 面の角より先で、面より下に出る所（めり込み）を測り、その分だけ絵を上へずらす。角を巻く前足の先（3cm まで）は数えない
+        need = np.zeros(len(frames))
+        for i, f in enumerate(frames):
+            if w[i, 0] > 0:
+                continue
+            ys, xs = np.nonzero(f[..., 3] > 128)
+            left = w[i, 1] * (PAW_OVER - paws[i, 0] * mpp) + w[i, 2] * (LAND_IN - end[i, 0] * mpp)
+            bottom = w[i, 1] * (PAW_UP - paws[i, 1] * mpp) + w[i, 2] * (0.0 - end[i, 1] * mpp)
+            x, y = left + xs * mpp, bottom + (height - 1 - ys) * mpp
+            inside = (x > 0.03) & (y < 0)
+            need[i] = -y[inside].min() if inside.any() else 0.0
+        lift = cv2.GaussianBlur(cv2.dilate(need.reshape(-1, 1).astype(np.float32), np.ones((9, 1), np.uint8)), (1, 13), 0).ravel()
+        lift *= 1.0 - w[:, 2] ** 6            # 立った後は、足を面に着ける
+        paws[:, 1] -= lift / mpp
+        end[:, 1] -= lift / mpp
+        print(f"めり込みの直し: 最大 {need.max() * 100:.1f}cm（上へずらす）")
 
     out = ANIM / f"cat_5p_{kind}"
     out.mkdir(parents=True, exist_ok=True)
@@ -175,6 +210,8 @@ def main() -> None:
         "duration": n / (FPS * 2.0), "air_accel_px": 0.0, "air_from": progress(c["ground"]), "air_to": progress(c["rise"]),
         "anchor_px": [float(v) for row in np.hstack([start, paws, end]) for v in row],
         "anchor_w": [float(v) for row in w for v in row],
+        # いちばん前に出ている所（絵の左からの画素）。踏み切る前に、鼻先が面の中へ入らないようにするのに使う
+        "front_px": [float(np.nonzero((f[..., 3] > 128).any(axis=0))[0].max()) for f in frames],
     }
     if c["lands_on_top"]:
         meta.update(dx_px=0.3 / mpp, dy_px=REACH / mpp,

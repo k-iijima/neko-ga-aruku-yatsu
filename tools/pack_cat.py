@@ -51,7 +51,7 @@ def main() -> None:
         for key in LENGTHS:
             if key in meta:
                 meta[key] *= k
-        for key in ("foot_px", "lift_px", "anchor_px"):
+        for key in ("foot_px", "lift_px", "anchor_px", "front_px"):
             if key in meta:
                 meta[key] = [v * k for v in meta[key]]
         meta["mpp_scale"] = meta.get("mpp_scale", 1.0) / k

@@ -56,6 +56,7 @@ namespace Window.App
         readonly CatPath _up, _down, _over, _scramble, _slip;
         int _slipped;                                 // 届かずに落ちた向き。その向きを押し続けている間は、くり返し跳びつかない
         const float PawOver = 0.05f, PawUp = 0.015f;  // よじ登るとき、前足の先を、面の角からどれだけ先・上に置くか（m）
+        const float NoseGap = 0.015f;                 // 踏み切る前、鼻先と面の間に空けるすき間（m）
         const float PawShort = 0.12f;                 // 届かずに落ちるとき、前足の先が面の上端にどれだけ足りないか（m）
         readonly float _centreHeight;
         float _leftover, _centreUp, _centreX, _shiftVelocity, _shiftVelocityX, _followX = -1f, _cameraX, _look = 1f, _standPhase;
@@ -288,7 +289,16 @@ namespace Window.App
                 float edgeY = Body.ManeuverEdgeY + (slip ? -PawShort : PawUp);
                 // 絵の左端から点までの距離（左向きなら、反転した絵の右端から）を引いて、絵の真ん中の位置にする
                 float Centre(float worldX, float px) => worldX + s * (w * 0.5f - px * cm);
-                float x = k[frame * 3] * Centre(Body.ManeuverFromX, p[o]) + k[frame * 3 + 1] * Centre(edgeX, p[o + 2]) + k[frame * 3 + 2] * Centre(Body.ManeuverToX, p[o + 4]);
+                // 踏み切る前にしゃがむと、頭が前へ出る。面のすぐそばから始めたときは、鼻先が面の中へ入るので、その分だけ
+                // 体を後ろへ引く（足は数cm すべるが、頭が塀に埋まるよりよい）
+                float fromX = Body.ManeuverFromX;
+                if (clip.Meta.front_px != null && clip.Meta.front_px.Length == n)
+                {
+                    float nose = (clip.Meta.front_px[frame] - p[o]) * cm;
+                    float room = (Body.ManeuverEdgeX - fromX) * s - NoseGap;
+                    fromX -= s * Mathf.Max(0f, nose - room);
+                }
+                float x = k[frame * 3] * Centre(fromX, p[o]) + k[frame * 3 + 1] * Centre(edgeX, p[o + 2]) + k[frame * 3 + 2] * Centre(Body.ManeuverToX, p[o + 4]);
                 bottom = k[frame * 3] * (Body.ManeuverFromY - p[o + 1] * cm) + k[frame * 3 + 1] * (edgeY - p[o + 3] * cm) + k[frame * 3 + 2] * (Body.ManeuverToY - p[o + 5] * cm);
                 left = x - w * 0.5f;
                 mirror = s < 0;

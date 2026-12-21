@@ -17,6 +17,8 @@ namespace Window.App
         /// （絵の左下からの画素。x, y の順に6つ）と、その3つを混ぜる割合（3つ）。
         /// </summary>
         public float[] anchor_px, anchor_w;
+        /// <summary>コマごとの、いちばん前に出ている所（絵の左からの画素）。</summary>
+        public float[] front_px;
     }
 
     /// <summary>ネコの動き1つぶんの連番と、その置き方。</summary>
