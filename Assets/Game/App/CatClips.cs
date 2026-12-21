@@ -12,6 +12,11 @@ namespace Window.App
         public float cx, cy, fps = 24f, ground_px_per_frame, mpp_scale = 1f, dx_px, dy_px, duration, air_accel_px;
         public float air_from = 0.25f, air_to = 0.9f, enter_phase, exit_phase;
         public float[] path_u, path_v, foot_px, lift_px;
+        /// <summary>
+        /// よじ登る・届かずに落ちる動き（tools/climb_clip.py）。コマごとに、踏み切る足、前足の先、着地する足の位置
+        /// （絵の左下からの画素。x, y の順に6つ）と、その3つを混ぜる割合（3つ）。
+        /// </summary>
+        public float[] anchor_px, anchor_w;
     }
 
     /// <summary>ネコの動き1つぶんの連番と、その置き方。</summary>
@@ -57,6 +62,7 @@ namespace Window.App
             (CatClip.Walk, "walk"), (CatClip.Run, "run"), (CatClip.Air, "air"), (CatClip.Fall, "fall"),
             (CatClip.Land, "land"), (CatClip.Squeeze, "squeeze"), (CatClip.JumpUp, "jumpup"), (CatClip.JumpDown, "jumpdown"),
             (CatClip.Turn, "turn"), (CatClip.Idle, "idle"), (CatClip.JumpOver, "jumpover"), (CatClip.Hiss, "hiss"), (CatClip.Meow, "meow"),
+            (CatClip.Scramble, "scramble"), (CatClip.Slip, "slip"),
         };
 
         readonly Dictionary<CatClip, CatClipData> _clips = new Dictionary<CatClip, CatClipData>();

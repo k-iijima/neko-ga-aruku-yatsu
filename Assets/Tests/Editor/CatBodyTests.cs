@@ -680,5 +680,78 @@ namespace Window.Tests
             Assert.IsFalse(CatPilot.Jump(b, m, 1, 0.5f));
             Assert.AreEqual(CatManeuver.JumpDown, b.Maneuver);
         }
+
+        // 高さ rise の面の前まで歩かせ、操縦が始めた動きを返す。よじ登る・届かずに落ちるの動きも渡す
+        static CatManeuver ClimbAt(float rise, out CatBody b, out TerrainGrid t)
+        {
+            float top = 0.5f + rise;
+            t = Ground(x => x < 5f ? 0.5f : top);
+            b = new CatBody(t, 3.5f, 1f);
+            var up = Path(0.6f, 0.5f);
+            var slip = new CatPath { Duration = 1.5f, U = new float[5], V = new float[5], Lift = new[] { 0f, 0.5f, 0.9f, 0.5f, 0f } };
+            for (float s = 0f; s < 6f; s += Dt)
+            {
+                CatPilot.Act(t, b, up, up, true, true, 1, null, true, Path(1.2f, 1.4f), slip);
+                if (b.Maneuver != CatManeuver.None) return b.Maneuver;
+                b.Step(t, Dt, 0.5f, 0f);
+            }
+            return CatManeuver.None;
+        }
+
+        [Test]
+        public void ClimbChangesWithHeight()
+        {
+            Assert.AreEqual(CatManeuver.JumpUp, ClimbAt(1.0f, out _, out _));      // きれいに跳び乗る
+            Assert.AreEqual(CatManeuver.Scramble, ClimbAt(1.5f, out _, out _));    // 前足を掛けてよじ登る
+            Assert.AreEqual(CatManeuver.Slip, ClimbAt(1.9f, out _, out _));        // 跳びつくが届かない
+            Assert.AreEqual(CatManeuver.None, ClimbAt(2.3f, out _, out _));        // 跳ばない
+        }
+
+        [Test]
+        public void ScrambleEndsOnTopOfTheLedge()
+        {
+            Assert.AreEqual(CatManeuver.Scramble, ClimbAt(1.5f, out var b, out var t));
+            Assert.AreEqual(5f, b.ManeuverEdgeX, 0.03f);
+            Assert.AreEqual(2f, b.ManeuverEdgeY, 0.03f);
+            Run(t, b, 2f, 0f);
+            Assert.IsTrue(b.Grounded);
+            Assert.AreEqual(2f, b.Y, 0.03f);
+            Assert.AreEqual(5f + CatPilot.LandIn, b.X, 0.03f);
+        }
+
+        [Test]
+        public void SlipComesBackDownWhereItStarted()
+        {
+            Assert.AreEqual(CatManeuver.Slip, ClimbAt(1.9f, out var b, out var t));
+            float x = b.X, highest = b.Y;
+            for (float s = 0f; s < 2f; s += Dt)
+            {
+                b.Step(t, Dt, 0f, 0f);
+                highest = System.Math.Max(highest, b.Y);
+            }
+            Assert.IsTrue(b.Grounded);
+            Assert.AreEqual(CatManeuver.None, b.Maneuver);
+            Assert.AreEqual(x, b.X, 0.01f);
+            Assert.AreEqual(0.5f, b.Y, 0.03f);
+            Assert.Greater(highest, 1.2f);       // 一度は跳び上がっている
+            Assert.Less(highest, 2.4f);          // 面の上には乗っていない
+        }
+
+        [Test]
+        public void ClimbHeightIgnoresALowFootingInFrontOfTheWall()
+        {
+            // 塀の手前に、幅 5cm、高さ 40cm の土台が付いている。登る高さは、土台でなく塀の上端で決める
+            var t = Ground(x => x < 5f ? 0.5f : x < 5.05f ? 0.9f : 2.0f);
+            var b = new CatBody(t, 3.5f, 1f);
+            var up = Path(0.6f, 0.5f);
+            for (float s = 0f; s < 6f && b.Maneuver == CatManeuver.None; s += Dt)
+            {
+                CatPilot.Act(t, b, up, up, true, true, 1, null, true, Path(1.2f, 1.4f), null);
+                if (b.Maneuver == CatManeuver.None) b.Step(t, Dt, 0.5f, 0f);
+            }
+            Assert.AreEqual(CatManeuver.Scramble, b.Maneuver);
+            Assert.AreEqual(5.05f, b.ManeuverEdgeX, 0.03f);
+            Assert.AreEqual(2f, b.ManeuverEdgeY, 0.03f);
+        }
     }
 }

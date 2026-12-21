@@ -2,7 +2,7 @@ using System;
 
 namespace Window.Core
 {
-    public enum CatClip { Walk, Run, Air, Fall, Land, Squeeze, JumpUp, JumpDown, Turn, Idle, JumpOver, Hiss, Meow }
+    public enum CatClip { Walk, Run, Air, Fall, Land, Squeeze, JumpUp, JumpDown, Turn, Idle, JumpOver, Hiss, Meow, Scramble, Slip }
 
     /// <summary>体の状態から、どの動きの何秒目を見せるかを決める。</summary>
     public sealed class CatMotion
@@ -30,7 +30,7 @@ namespace Window.Core
         /// ほかの動きから歩きに戻るとき、歩きの1周のどこから始めるか（0〜1。動きごと）。その動きの最後の姿勢に、
         /// いちばん近い歩きの姿勢から続ける。決まった所から始めると、脚の位置が合わずに絵が跳ぶ。
         /// </summary>
-        public readonly float[] WalkEntry = new float[13];
+        public readonly float[] WalkEntry = new float[15];
         /// <summary>歩きの1周の中の、今の位置（0〜1）。</summary>
         public float WalkPhase => WalkLoopSeconds > 0f ? Time / WalkLoopSeconds % 1f : 0f;
         /// <summary>向いている向き。右が 1、左が -1。止まっている間は、最後に動いた向きのまま。</summary>
@@ -126,7 +126,9 @@ namespace Window.Core
                 _turn = 0f;
                 _hiss = 0f;
                 next = body.Maneuver == CatManeuver.JumpUp ? CatClip.JumpUp
-                    : body.Maneuver == CatManeuver.JumpOver ? CatClip.JumpOver : CatClip.JumpDown;
+                    : body.Maneuver == CatManeuver.JumpOver ? CatClip.JumpOver
+                    : body.Maneuver == CatManeuver.Scramble ? CatClip.Scramble
+                    : body.Maneuver == CatManeuver.Slip ? CatClip.Slip : CatClip.JumpDown;
             }
             else if (_land > 0f && body.Grounded)
             {
@@ -185,6 +187,8 @@ namespace Window.Core
                 case CatClip.JumpUp:
                 case CatClip.JumpDown:
                 case CatClip.JumpOver:
+                case CatClip.Scramble:
+                case CatClip.Slip:
                     Time = Math.Min(1f, body.ManeuverProgress);
                     break;
                 case CatClip.Walk:
@@ -206,7 +210,10 @@ namespace Window.Core
     /// </summary>
     public static class CatPilot
     {
-        public const float MaxClimb = 1.7f;          // 跳び乗れる高さ（m）
+        public const float MaxClimb = 1.7f;          // 登れる高さの限度（m）
+        public const float CleanClimb = 1.2f;        // ここまでは、きれいに跳び乗る。これより高いと、前足を掛けてよじ登る
+        public const float SlipClimb = 2.0f;         // 登れないが、ここまでは跳びついてみる（届かずに落ちる）。これより高い面には跳ばない
+        public const float LandIn = CatBody.Width * 0.5f + 0.08f;   // よじ登ったとき、面の角からどれだけ入った所に立つか（m）
         public const float MaxLeap = 1.1f;           // 跳び越せる切れ目の幅（m）
         public const float MaxDrop = 1.3f;           // 自分から降りる高さの限度（m）。塀の上から道路までは降りない
         public const float Toe = 0.14f;              // 体の真ん中から、前足の先まで（m）
@@ -261,8 +268,10 @@ namespace Window.Core
         /// 着地点は、元の動きで体が進む距離だけ先にする。それでは足りないときだけ、遠くへ伸ばす。
         /// </remarks>
         /// <param name="over">同じ高さの足場へ跳び越す動き。null なら、放物線で跳ぶ（絵は跳躍のくり返し）。</param>
+        /// <param name="scramble">前足を掛けてよじ登る動き。null なら、高い面にも跳び乗る。</param>
+        /// <param name="slip">跳びつくが届かずに落ちる動き。null なら、登れない面には跳ばない。</param>
         public static bool Act(TerrainGrid terrain, CatBody body, CatPath up, CatPath down, bool upReady, bool downReady, int side = 1,
-            CatPath over = null, bool overReady = true)
+            CatPath over = null, bool overReady = true, CatPath scramble = null, CatPath slip = null)
         {
             if (!body.Grounded || body.Maneuver != CatManeuver.None) return false;
             float half = CatBody.Width * 0.5f;
@@ -272,13 +281,29 @@ namespace Window.Core
             for (float d = 0f; d <= 0.25f; d += Scan)
             {
                 float at = front + side * d;
-                float rise = terrain.GroundBelow(at, body.Y + MaxClimb + 0.3f) - body.Y;
+                float rise = terrain.GroundBelow(at, body.Y + SlipClimb + 0.3f) - body.Y;
                 if (rise <= CatBody.StepUp) continue;
                 // 体を低くすれば通れる隙間なら、跳ばずにくぐる
                 if (!terrain.SolidBox(at - 0.05f, body.Y + 0.01f, at + 0.05f, body.Y + CatBody.CrouchHeight)) return false;
-                if (rise > MaxClimb) return false;
-                if (!upReady && d > Scan * 1.5f) return false;
+                // 登る高さで、動きが変わる。きれいに跳び乗る → 前足を掛けてよじ登る → 跳びつくが届かずに落ちる → 跳ばない。
+                // よじ登る・落ちるの動きを渡されていなければ、限度まで跳び乗る
                 float toX = body.X + side * Math.Max(half + d + half + 0.08f, up.NaturalDx);
+                // 面の手前に、低い出っ張り（塀の土台など）が付いていることがある。登る高さは、最初に当たった所でなく、
+                // 着地する所までのいちばん高い面で決める。前足を掛ける角も、その面の手前の端にする
+                float top = body.Y + rise, face = at;
+                for (float x = at; (toX - x) * side >= 0f; x += side * Scan)
+                {
+                    float h = terrain.GroundBelow(x, body.Y + SlipClimb + 0.3f);
+                    if (h <= top + CatBody.StepUp) continue;
+                    top = h;
+                    face = x;
+                }
+                rise = top - body.Y;
+                bool reach = rise <= MaxClimb, tall = rise > CleanClimb;
+                if (!reach && (slip == null || rise > SlipClimb)) return false;
+                if (!upReady && d > Scan * 1.5f) return false;
+                if (!reach) return body.Begin(CatManeuver.Slip, slip, body.X, body.Y, side, face, top);
+                if (tall && scramble != null) return body.Begin(CatManeuver.Scramble, scramble, face + side * LandIn, terrain.GroundBelow(face + side * LandIn, top + 0.3f), side, face, top);
                 return body.Begin(CatManeuver.JumpUp, up, toX, terrain.GroundBelow(toX, body.Y + MaxClimb + 0.3f));
             }
 

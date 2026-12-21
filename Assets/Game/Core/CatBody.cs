@@ -2,7 +2,14 @@ using System;
 
 namespace Window.Core
 {
-    public enum CatManeuver { None, JumpUp, JumpDown, JumpOver }
+    public enum CatManeuver
+    {
+        None, JumpUp, JumpDown, JumpOver,
+        /// <summary>高い面に前足を掛けて、よじ登る。</summary>
+        Scramble,
+        /// <summary>高い面に跳びつくが届かず、元の所に落ちる。</summary>
+        Slip,
+    }
 
     /// <summary>
     /// 決まった動き（高い所へ跳び乗る、低い所へ降りる）のあいだに体が通る道。実物の動きの動画から取る。
@@ -92,6 +99,13 @@ namespace Window.Core
         /// <summary>今の決まった動きの、始めと終わりの面の高さ。</summary>
         public float ManeuverFromY => _fromY;
         public float ManeuverToY => _toY;
+        public float ManeuverFromX => _fromX;
+        public float ManeuverToX => _toX;
+        /// <summary>今の決まった動きの向き。右が 1、左が -1。</summary>
+        public int ManeuverSide => _side;
+        /// <summary>よじ登る・届かずに落ちる動きで、前足を掛ける面の角。</summary>
+        public float ManeuverEdgeX { get; private set; }
+        public float ManeuverEdgeY { get; private set; }
 
         float _peak;
         bool _started;
@@ -112,16 +126,22 @@ namespace Window.Core
         /// かかる時間は、空中での体の加速度が重力と同じになるように決める。元の動きの加速度が a、高さを r 倍に伸ばすなら、
         /// 時間を √(r·a/g) 倍にすると、空中の加速度がちょうど g になる。
         /// </summary>
-        public bool Begin(CatManeuver kind, CatPath path, float toX, float toY)
+        public bool Begin(CatManeuver kind, CatPath path, float toX, float toY) => Begin(kind, path, toX, toY, toX >= X ? 1 : -1, toX, toY);
+
+        /// <param name="side">動きの向き。終点が始点と同じ動き（届かずに落ちる）では、終点から向きが決まらない。</param>
+        /// <param name="edgeX">前足を掛ける面の角（よじ登る、届かずに落ちる）。</param>
+        public bool Begin(CatManeuver kind, CatPath path, float toX, float toY, int side, float edgeX, float edgeY)
         {
             if (!Grounded || Maneuver != CatManeuver.None) return false;
+            ManeuverEdgeX = edgeX;
+            ManeuverEdgeY = edgeY;
             Maneuver = kind;
             _path = path;
             _fromX = X;
             _fromY = Y;
             _toX = toX;
             _toY = toY;
-            _side = toX >= X ? 1 : -1;      // 左へ動くときは、同じ道を左右反転して使う
+            _side = side;                   // 左へ動くときは、同じ道を左右反転して使う
             // 元の動きは、終点より少し高い所を通ってから下りて着く。高さを引き伸ばすと、その「行きすぎ」も一緒に
             // 伸びて、塀のはるか上を通ってしまう。行きすぎは MaxOvershoot までに抑える
             float peak = 1f;

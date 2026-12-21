@@ -36,6 +36,7 @@ namespace Window.EditorTools
     ///                          動きは 接頭辞_walk、_run、_air、_fall、_land、_squeeze のフォルダ。跳ぶ時は確認用の操縦が決める。
     ///                          車（カメラ）は -kmh で進み、ネコは -ninja の x のずれの位置を保とうとして追いかける
     ///   -split 0.5               実機と同じ描き方（景色を半分の解像度、板は等倍）で撮る
+    ///   -digterrain "x0,y0,x1,y1" -phys で、当たり判定だけを掘る（今の舞台にない高さの段を試す）
     ///   -jumps "3.2,7"           -phys で、その秒に跳ぶ入力を入れる
     ///   -moves "0:1,6:0,8:-1"    -phys で、その秒から進む向きを変える（右 1、左 -1、止まる 0）。なければ右へ歩き続ける
     ///   -visitor "フォルダ,屋根x,着地x,きっかけx"   -phys で、奥の屋根から別のネコを跳び乗らせる（試作）
@@ -324,6 +325,12 @@ namespace Window.EditorTools
             string[] a = Arg("-phys").Split(',');
             var terrain = TerrainGrid.FromBytes(File.ReadAllBytes($"Assets/DevData/{name}.terrain.bytes"));
             var lane = JsonUtility.FromJson<LaneData>(File.ReadAllText($"Assets/DevData/{name}.lane.json"));
+            // -digterrain "x0,y0,x1,y1" は、当たり判定だけをその四角で掘る（景色は変えない）。今の舞台にない高さの段を試すのに使う
+            if (Arg("-digterrain") != null)
+            {
+                string[] d = Arg("-digterrain").Split(',');
+                terrain.Dig(Num(d[0]), Num(d[1]), Num(d[2]), Num(d[3]));
+            }
             var clips = new CatClips();
             // 接頭辞が / で終わっていれば、その下の動きごとのフォルダを読む（実機用に詰めた絵。Assets/DevData/Resources/Cat/）
             foreach (var (clip, clipName) in CatClips.Names) clips.Add(clip, LoadClip(a[0].EndsWith("/") ? a[0] + clipName : $"{a[0]}_{clipName}"));

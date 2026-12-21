@@ -53,7 +53,10 @@ namespace Window.App
         readonly LaneData _lane;
         readonly CatClips _clips;
         readonly Settings _s;
-        readonly CatPath _up, _down, _over;
+        readonly CatPath _up, _down, _over, _scramble, _slip;
+        int _slipped;                                 // 届かずに落ちた向き。その向きを押し続けている間は、くり返し跳びつかない
+        const float PawOver = 0.05f, PawUp = 0.015f;  // よじ登るとき、前足の先を、面の角からどれだけ先・上に置くか（m）
+        const float PawShort = 0.12f;                 // 届かずに落ちるとき、前足の先が面の上端にどれだけ足りないか（m）
         readonly float _centreHeight;
         float _leftover, _centreUp, _centreX, _shiftVelocity, _shiftVelocityX, _followX = -1f, _cameraX, _look = 1f, _standPhase;
         const float StandSlack = 0.04f;               // 足がそろったとみなす幅（歩きの1周を 1 として）
@@ -79,6 +82,8 @@ namespace Window.App
             _up = clips[CatClip.JumpUp].Path(settings.Mpp);
             _down = clips[CatClip.JumpDown].Path(settings.Mpp);
             _over = clips[CatClip.JumpOver].Path(settings.Mpp);
+            _scramble = clips[CatClip.Scramble].Path(settings.Mpp);
+            _slip = clips[CatClip.Slip].Path(settings.Mpp);
             // 歩くときの重心の高さ。空中の動きは、重心がこの高さに来るように置く
             _centreHeight = clips[CatClip.Walk].Meta.cy * clips[CatClip.Walk].Mpp(settings.Mpp);
             Body = new CatBody(terrain, settings.Start.x + settings.CatOffset, settings.Start.y + 3f);
@@ -170,7 +175,13 @@ namespace Window.App
                 if (Motion.Turning) acting = false;
                 // 止まるときは、片足を上げたまま固まらないように、足がそろう所まで歩いてから止まる（半周、約15cm 以内）
                 if (side == 0 && Motion.Clip == CatClip.Walk && Body.Grounded && !Body.Blocked && !Standing()) side = Motion.Facing;
-                if (_s.Autopilot && acting) CatPilot.Act(_terrain, Body, _up, _down, Ready(CatClip.JumpUp), Ready(CatClip.JumpDown), side, _over, Ready(CatClip.JumpOver));
+                if (Move != _slipped) _slipped = 0;
+                if (_s.Autopilot && acting)
+                {
+                    CatPilot.Act(_terrain, Body, _up, _down, Ready(CatClip.JumpUp), Ready(CatClip.JumpDown), side, _over, Ready(CatClip.JumpOver),
+                        _scramble, _slipped == side ? null : _slip);
+                    if (Body.Maneuver == CatManeuver.Slip) _slipped = side;
+                }
                 // ネコは自分から足場を踏み外さない。降りる・跳び越すを始めないまま端まで来たら、そこで止まる
                 if (side != 0 && Body.Maneuver == CatManeuver.None && CatPilot.EdgeAhead(_terrain, Body, side)) side = 0;
                 if (_s.MaxX > _s.MinX && ((side > 0 && Body.X >= _s.MaxX) || (side < 0 && Body.X <= _s.MinX))) side = 0;
@@ -244,7 +255,8 @@ namespace Window.App
         public void Sprites(List<SplatSprite> sprites, float eyeHeight)
         {
             var clip = _clips[Motion.Clip];
-            bool path = Motion.Clip == CatClip.JumpUp || Motion.Clip == CatClip.JumpDown || Motion.Clip == CatClip.JumpOver;
+            bool path = Motion.Clip == CatClip.JumpUp || Motion.Clip == CatClip.JumpDown || Motion.Clip == CatClip.JumpOver
+                || Motion.Clip == CatClip.Scramble || Motion.Clip == CatClip.Slip;
             bool once = Motion.Clip == CatClip.Air || Motion.Clip == CatClip.Land || Motion.Clip == CatClip.Turn || Motion.Clip == CatClip.Hiss || Motion.Clip == CatClip.Meow || path;
             float cm = clip.Mpp(_s.Mpp);
             int n = clip.Frames.Count;
@@ -264,6 +276,22 @@ namespace Window.App
                 float before = 1f - Mathf.InverseLerp(from - PlantBlend, from, t), after = Mathf.InverseLerp(to, to + PlantBlend, t);
                 float surface = t < (from + to) * 0.5f ? Body.ManeuverFromY : Body.ManeuverToY;
                 bottom = Mathf.Lerp(bottom, surface + clip.Meta.foot_px[frame] * cm - clip.Meta.cy * cm, Mathf.Max(before, after));
+            }
+            if (path && clip.Meta.anchor_px != null && clip.Meta.anchor_px.Length == n * 6 && Body.Maneuver != CatManeuver.None)
+            {
+                // よじ登る・届かずに落ちる。体の決まった点を、場面の決まった点に固定して置く: 踏み切る足は立っていた所、
+                // 前足の先は面の角、着地する足は着地する所。間は混ぜる。面の高さが動画と違っても、足と前足が面からずれない
+                float[] p = clip.Meta.anchor_px, k = clip.Meta.anchor_w;
+                int o = frame * 6, s = Body.ManeuverSide;
+                bool slip = Motion.Clip == CatClip.Slip;
+                float edgeX = Body.ManeuverEdgeX + s * (slip ? -0.01f : PawOver);
+                float edgeY = Body.ManeuverEdgeY + (slip ? -PawShort : PawUp);
+                // 絵の左端から点までの距離（左向きなら、反転した絵の右端から）を引いて、絵の真ん中の位置にする
+                float Centre(float worldX, float px) => worldX + s * (w * 0.5f - px * cm);
+                float x = k[frame * 3] * Centre(Body.ManeuverFromX, p[o]) + k[frame * 3 + 1] * Centre(edgeX, p[o + 2]) + k[frame * 3 + 2] * Centre(Body.ManeuverToX, p[o + 4]);
+                bottom = k[frame * 3] * (Body.ManeuverFromY - p[o + 1] * cm) + k[frame * 3 + 1] * (edgeY - p[o + 3] * cm) + k[frame * 3 + 2] * (Body.ManeuverToY - p[o + 5] * cm);
+                left = x - w * 0.5f;
+                mirror = s < 0;
             }
             float lineZ = _lane.At(Body.X);
             int first = sprites.Count;

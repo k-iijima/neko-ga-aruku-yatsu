@@ -50,8 +50,11 @@
   - 押しても進めないとき（登れない壁、降りられない高さの端、景色の左の端）は、鼻先に通行止めの形の印が出る。
   - 右の端まで歩くと、頭に戻る（仮。画面は切り替わる。景色はつながっていない）。
   - 屋根で待つ別のネコ、塀の肌、描き足した電線は、実機用の場面にも入っている。
-- **登る高さの段階（きれいに登る、ぎりぎりよじ登る、届かずに落ちる）は、まだない。** 動画（`cat_5_scramble`、`cat_5_slip`）は
-  生成してある。今のステージで高い段は、塀の切れ目の底（約1.5m）と道路（約1.6m）だけ。
+  - 登る高さで動きが変わる（`CatPilot.Act`）。1.2m まではきれいに跳び乗る。1.7m までは前足を掛けてよじ登る（約2.4秒）。
+    2.0m までは跳びつくが届かず、元の所に落ちる（約2.7秒。同じ向きを押し続けても、くり返さない）。それより高い面には跳ばない。
+    高さは、手前の低い出っ張り（塀の土台）でなく、着地する所までのいちばん高い面で決める。
+    絵は、前足の先を面の角に、後ろ足を踏み切る所と着地する所に固定して置く（`tools/climb_clip.py`）。
+    今のステージでは、塀の切れ目の底（約1.5m）から塀へ戻る所が「よじ登る」。「届かずに落ちる」高さの段はない。
 - **実機で動く。** Xperia 1 V で 60fps（GPU は1コマ 13〜14ms）。景色を半分の解像度で描き、ネコは画面の解像度で描いている。
   余裕は約3msしかなく、ほかの端末では未確認。この計測は、別のネコ、塀の肌、電線を入れる前の物。入れた後は測っていない
   （奥行きの離れた板があると、画面全体の重ね合わせが 1〜3回増える）。
@@ -67,7 +70,7 @@
 - **跳び越す動き（切れ目、画面を押したとき）は、歩きとつながっていない。** 最初と最後の姿勢が歩きと大きく違い、
   0.08秒の重ね合わせで二重に見える。降りる・跳び乗るの終わりも、歩きとの差が残る（跳び乗るの終わりは差が大きい）。
 - **跳び乗る動画の段は低い。** 動画の中の段は約7cm（高さ25cmまで跳んでから下りる）。高い塀に使うと、空中の時間が延びる。
-- **ネコの絵が大きい。** 実機に入れる絵は ASTC で約124MB。跳ぶ動きのコマを2倍にしたため。
+- **ネコの絵が大きい。** 実機に入れる絵は ASTC で約170MB（よじ登る・落ちるで約36MB 増えた。別のネコの絵は別に約60MB）。跳ぶ動きのコマを2倍にしたため。
 - **歩きの絵が粗い。** 画面を横切らせた動画ではネコが小さく映るので、今の画角でほぼ等倍。
 - **長く落ちるときの動き**（体をひねる）は控えめなまま。くぐる動きは、テストの地形でしか動かしていない。
 - **光は目分量。** 太陽の向きは電柱の影から決めた値で、ネコの色も景色の光に合わせていない。
@@ -115,6 +118,7 @@ python tools/video_frames.py cat_5_jumpup --range 3,85 --until 69 --pace 3-36:2 
 python tools/video_frames.py cat_5_jumpdown --range 5,84 --pace 5-40:2 --as cat_5p_jumpdown --center --path --feet --forward --steady --ends --match cat_5p_walk --smooth 2
 python tools/video_frames.py cat_5_turn --range 8,70 --as cat_5p_turn --centerx --plant --steady --ends --height --match cat_5p_walk
 python tools/video_frames.py cat_5_idle --range 20,116 --loopseam 8 --still --as cat_5p_idle --match cat_5p_walk
+python tools/climb_clip.py scramble; python tools/climb_clip.py slip           # よじ登る、届かずに落ちる（前足と足を固定して置く）
 python tools/clip_links.py Assets/Generated/animation/cat_5p                 # 動きと歩きを、姿勢の合う所でつなぐ
 python tools/pose_fit.py cat_5p_idle cat_5p_walk                              # 止まっている絵を、歩きの足をそろえた姿勢に合わせる
 python tools/unity.py film stage_tall -game -6.3,0,0 -kmh 1.8 -film 18,60 -ninja -0.35,0,0,0 -fov 40 -follow 0.36 -wires 1 -grain 0.5 -phys "Assets/DevData/Resources/Cat/,0,0.00065"   # 先に pack_cat.py（光を焼き込んだ絵で撮る）
