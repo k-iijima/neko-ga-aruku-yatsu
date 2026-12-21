@@ -55,7 +55,7 @@ namespace Window.App
         readonly Settings _s;
         readonly CatPath _up, _down, _over, _scramble, _slip;
         int _slipped;                                 // 届かずに落ちた向き。その向きを押し続けている間は、くり返し跳びつかない
-        const float PawOver = 0.05f, PawUp = 0.015f;  // よじ登るとき、前足の先を、面の角からどれだけ先・上に置くか（m）
+        const float PawOver = 0.05f, PawUp = 0.035f;  // よじ登るとき、前足の先を、面の角からどれだけ先・上に置くか（m）
         const float NoseGap = 0.015f;                 // 踏み切る前、鼻先と面の間に空けるすき間（m）
         const float PawShort = 0.12f;                 // 届かずに落ちるとき、前足の先が面の上端にどれだけ足りないか（m）
         readonly float _centreHeight;

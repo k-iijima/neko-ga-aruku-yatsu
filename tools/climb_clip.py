@@ -48,11 +48,11 @@ FPS = 24
 # 高い面では、体が壁から斜めに突き出たまま止まって見えるので、体が縦になる所まで飛ばす
 CLIPS = {
     "scramble": dict(video="cat_5_scramble", first=12, ground=22, flight=36, hang=80, rise=98, last=108, zoom=(20, 36),
-                     speed=dict(ground=1.0, flight=1.0, hang=1.5, rise=1.3, stand=1.5), lands_on_top=True, skip=(37, 64)),
+                     speed=dict(ground=1.0, flight=1.0, hang=1.5, rise=2.0, stand=1.5), lands_on_top=True, skip=(37, 64)),
     "slip": dict(video="cat_5_slip", first=6, ground=14, flight=34, hang=52, rise=72, last=96, zoom=(12, 28),
                  speed=dict(ground=1.0, flight=1.4, hang=1.2, rise=1.6, stand=1.6), lands_on_top=False),
 }
-PAW_OVER, PAW_UP, LAND_IN = 0.05, 0.015, 0.305   # CatDirector と CatPilot の値と同じにする（前足の先の位置、着地する所）
+PAW_OVER, PAW_UP, LAND_IN = 0.05, 0.035, 0.305   # CatDirector と CatPilot の値と同じにする（前足の先の位置、着地する所）
 HANG_U, HANG_V = 0.5, 0.72      # 前足を掛けている間の、体（足元の真ん中）の位置。始点から終点までの割合
 REACH = 1.4                      # 通り道の目安にする、登る高さ（m）
 SLIP_LIFT = 0.9                  # 届かずに落ちる動きで、体がいちばん上がる高さ（m）
