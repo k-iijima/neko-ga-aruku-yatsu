@@ -159,5 +159,75 @@
     "kind": "sfx",
     "seconds": 1.5,
     "prompt": "A cat meows twice with a short pause: 'meow... meow', the second slightly higher, friendly. Isolated sound effect of a real cat, close microphone, dry, no reverb, no music, no human voice, no other sounds."
+  },
+  "cat_land_a": {
+    "kind": "sfx",
+    "seconds": 1.0,
+    "prompt": "A cat jumps down and lands softly on a concrete wall: two very quick muffled padded thumps, front paws then hind paws, light body weight of four kilograms, soft paw pads, no claws. Isolated sound effect, close microphone, dry outdoor recording, no reverb, no music, no voices, no meowing, no other sounds."
+  },
+  "cat_land_b": {
+    "kind": "sfx",
+    "seconds": 1.0,
+    "prompt": "A small house cat lands on hard concrete after a jump: one short dull soft thud of paw pads with a faint brush of fur, low and muffled, very short. Isolated sound effect, close microphone, dry outdoor recording, no reverb, no music, no voices, no meowing, no other sounds."
+  },
+  "cat_land_c": {
+    "kind": "sfx",
+    "seconds": 1.0,
+    "prompt": "Soft padded paws hit a rough stone surface: a quick light double pat, 'p-tup', muffled, no ringing, no shoe sound. Isolated sound effect, close microphone, dry outdoor recording, no reverb, no music, no voices, no meowing, no other sounds."
+  },
+  "cat_claw_a": {
+    "kind": "sfx",
+    "seconds": 1.5,
+    "prompt": "A cat scrambles up a rough concrete block wall: rapid short scratches of small sharp claws on concrete, four or five quick scrapes, dry and gritty. Isolated sound effect, close microphone, dry outdoor recording, no reverb, no music, no voices, no meowing, no other sounds."
+  },
+  "cat_claw_b": {
+    "kind": "sfx",
+    "seconds": 1.5,
+    "prompt": "Cat claws catching on rough concrete as it pulls itself up: a sharp tick of claws hooking, then two quick gritty hind-paw scrapes. Isolated sound effect, close microphone, dry outdoor recording, no reverb, no music, no voices, no meowing, no other sounds."
+  },
+  "cat_claw_c": {
+    "kind": "sfx",
+    "seconds": 1.5,
+    "prompt": "A cat loses its grip and slides down a rough concrete wall: one continuous dry scrape of small claws dragging downward for about half a second, getting faster, then silence. Isolated sound effect, close microphone, dry outdoor recording, no reverb, no music, no voices, no meowing, no other sounds."
+  },
+  "cat_breath_a": {
+    "kind": "sfx",
+    "seconds": 4.0,
+    "prompt": "A cat sleeping peacefully, very close: slow, soft breathing through its nose, a gentle inhale of one second then a slightly longer gentle exhale, repeated twice. No snoring, no purring. Isolated sound effect, close microphone, dry outdoor recording, no reverb, no music, no voices, no meowing, no other sounds."
+  },
+  "cat_breath_b": {
+    "kind": "sfx",
+    "seconds": 4.0,
+    "prompt": "A sleeping kitten breathing calmly near the microphone: airy quiet nasal inhale, short pause, soft sighing exhale, regular rhythm, slightly whistly nose. No snore, no purr. Isolated sound effect, close microphone, dry outdoor recording, no reverb, no music, no voices, no meowing, no other sounds."
+  },
+  "amb_town": {
+    "kind": "sfx",
+    "seconds": 30,
+    "prompt": "Quiet Japanese residential back street at midday on a sunny day: a soft, distant, even hush of city traffic far away, faint air tone, very calm. No birds, no cars passing nearby. Real field recording, natural and unobtrusive, steady level, no music, no human voices, no footsteps, no dogs, no sirens, no wind rumble on the microphone."
+  },
+  "amb_birds": {
+    "kind": "sfx",
+    "seconds": 30,
+    "prompt": "Sunny midday in a quiet Japanese suburb: a few tree sparrows chirping now and then in garden trees across the street, an occasional brown-eared bulbul call further away, with natural pauses of silence between calls. No crows, no insects, no traffic. Real field recording, natural and unobtrusive, steady level, no music, no human voices, no footsteps, no dogs, no sirens, no wind rumble on the microphone."
+  },
+  "amb_crow": {
+    "kind": "sfx",
+    "seconds": 5.0,
+    "prompt": "A single Japanese jungle crow caws three times far away over rooftops: 'kaa, kaa, kaa', distant, softened by open air. Real field recording, no music, no voices, no other birds, no other sounds."
+  },
+  "amb_car": {
+    "kind": "sfx",
+    "seconds": 10,
+    "prompt": "One small car drives slowly past on the next street, heard from behind houses: tyre hiss and soft engine rise gently, pass from left to right, and fade away completely. Distant, muffled, real field recording, no horn, no music, no voices, no birds."
+  },
+  "amb_sparrow": {
+    "kind": "sfx",
+    "seconds": 6.0,
+    "prompt": "A Eurasian tree sparrow chirping: 'chun, chun... chun-chun', four or five short bright single chirps with irregular short pauses between them. Clear and in the foreground, clean recording with a silent background, no noise, no hiss, no music, no human voices, no traffic, no other birds, no other sounds."
+  },
+  "amb_bulbul": {
+    "kind": "sfx",
+    "seconds": 5.0,
+    "prompt": "A brown-eared bulbul calling twice from a garden tree in Japan: loud shrill squeaky 'hiii-yo, hiii-yo', with a pause of a second and a half between the two calls. Clear and in the foreground, clean recording with a silent background, no noise, no hiss, no music, no human voices, no traffic, no other birds, no other sounds."
   }
 }

@@ -48,8 +48,8 @@ namespace Window.EditorTools
                 cat.spriteShader = Shader.Find("Window/SplatSprite");
                 cat.presentShader = Shader.Find("Window/Present");
                 cat.blitShader = Shader.Find("Window/SplatBlit");
-                cat.meowSound = AssetDatabase.LoadAssetAtPath<AudioClip>("Assets/Art/Audio/cat_meow.ogg");
-                cat.hissSound = AssetDatabase.LoadAssetAtPath<AudioClip>("Assets/Art/Audio/cat_hiss.ogg");
+                cat.sounds = Array.ConvertAll(AssetDatabase.FindAssets("t:AudioClip", new[] { "Assets/Art/Audio" }),
+                    id => AssetDatabase.LoadAssetAtPath<AudioClip>(AssetDatabase.GUIDToAssetPath(id)));
                 // 屋根の縁（tools/splat_roofs.py）があれば、別のネコを出す。絵は tools/pack_visitor.py が Resources/Visitor に置く
                 cat.roofData = AssetDatabase.LoadAssetAtPath<TextAsset>($"Assets/DevData/{name}.roofs.json");
                 // 塀の肌の模様（tools/wall_detail.py）と、描き足す電線（tools/splat_wires.py）。なければ使わない

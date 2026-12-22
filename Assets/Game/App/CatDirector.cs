@@ -22,6 +22,8 @@ namespace Window.App
         const float TailDissolve = 0.1f;              // 寝そべった姿から立つとき。揺れているしっぽの位置が、立つ絵の最初と違う
         const float PhaseSlack = 0.06f;               // 歩きの姿勢が、動きの最初の姿勢に「合っている」とみなす幅（1周を 1 として）
         const float Dissolve = 0.08f;                 // 動きを切り替えるとき、前の絵と重ねる秒数
+        // 寝ている絵の往復の中で、胸がふくらみ始めるコマと、しぼみ始めるコマ。背中の線の高さを測って拾った。絵を作り直したら、拾い直す
+        static readonly int[] InhaleFrames = { 0, 31, 63 }, ExhaleFrames = { 15, 51, 79 };
 
         public struct Settings
         {
@@ -46,6 +48,8 @@ namespace Window.App
 
         public CatBody Body { get; }
         public CatMotion Motion { get; }
+        /// <summary>ネコの体が立てる音の合図。</summary>
+        public CatFoley Foley { get; }
         public float Time { get; private set; }
         public Vector3 CameraPosition => new Vector3(_cameraX, _s.Start.y, _s.Start.z);
         /// <summary>動きが切り替わるたびに呼ぶ（記録用）。</summary>
@@ -117,6 +121,12 @@ namespace Window.App
             // 丸まるのは、動画に近い速さでゆっくり（約3.5秒）。起きて伸びをして立つのは、立ち終わるまで動かせないので速める（約3.5秒）
             Motion.CurlSeconds = clips[CatClip.Curl].Meta.duration / CurlPace;
             Motion.StretchSeconds = clips[CatClip.Stretch].Meta.duration / StretchPace;
+            var sleep = clips[CatClip.Sleep];
+            Foley = new CatFoley
+            {
+                SleepLoopSeconds = (sleep.Frames.Count - 1) / sleep.Fps,
+                InhaleAt = System.Array.ConvertAll(InhaleFrames, f => f / sleep.Fps), ExhaleAt = System.Array.ConvertAll(ExhaleFrames, f => f / sleep.Fps),
+            };
         }
 
         /// <summary>
@@ -223,7 +233,9 @@ namespace Window.App
                 Body.Step(_terrain, Step, side * _s.Speed * Motion.SpeedScale, 0f);
                 // 跳んで、前足だけが角に掛かった。よじ登るか、ずり落ちるかを決める
                 CatPilot.Catch(_terrain, Body, _scramble, _slip);
+                Motion.Pushed = Move != 0;
                 Motion.Advance(Body, Step);
+                Foley.Advance(Body, Motion);
 
                 // カメラは、ネコの少し先を写すように横へ付いていく。向きを変えたら、先を写す側もゆっくり入れ替える
                 _look += (Motion.Facing - _look) * (1f - Mathf.Exp(-Step / LookLag));
@@ -240,6 +252,7 @@ namespace Window.App
                 _stuckShown = Mathf.MoveTowards(_stuckShown, Stuck != 0 ? 1f : 0f, Step * 5f);
 
                 Visitor?.Advance(Step, Body.X);
+                if (Visitor != null && Visitor.JustLanded) Foley.Cue?.Invoke(CatCue.OtherLand, 1f);
                 if (Motion.Clip == _last) continue;
                 _last = Motion.Clip;
                 ClipChanged?.Invoke(_last);

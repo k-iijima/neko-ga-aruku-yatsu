@@ -38,6 +38,24 @@ namespace Window.Tests
         }
 
         [Test]
+        public void PushingAgainstAWallNeverSitsDown()
+        {
+            var t = Ground(x => 1f);
+            var b = new CatBody(t, 3f, 2f);
+            var m = SittingMotion();
+            m.Pushed = true;
+            for (float s = 0f; s < 20f; s += Dt)
+            {
+                b.Step(t, Dt, 0f, 0f);
+                m.Advance(b, Dt);
+                Assert.IsFalse(m.Seated);
+            }
+            m.Pushed = false;
+            for (float s = 0f; s < 0.1f; s += Dt) m.Advance(b, Dt);
+            Assert.IsTrue(m.Seated);
+        }
+
+        [Test]
         public void SeatedCatStandsUpBeforeItMoves()
         {
             var t = Ground(x => 1f);

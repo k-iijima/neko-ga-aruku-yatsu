@@ -357,6 +357,13 @@ namespace Window.EditorTools
             }
             var log = new System.Text.StringBuilder();
             director.ClipChanged = c => log.Append($" {director.Time:F2}s {c}@x{director.Body.X:F1},y{director.Body.Y:F2}");
+            // 鳴る音を記録する。tools/film_sound.py が、これを読んで動画に音を付ける。周りの音の間合いは、-seed で変わる
+            var heard = new System.Text.StringBuilder();
+            var plan = new SoundPlan((int)Num(Arg("-seed") ?? "1"))
+            {
+                Play = s => heard.Append(FormattableString.Invariant($" {director.Time + s.Delay:F3}/{s.Name}/{s.Volume:F3}/{s.Pitch:F3}/{s.Pan:F2}/{s.PanTo:F2}")),
+            };
+            director.Foley.Cue = plan.On;
             Debug.Log($"[Shot] 等倍での速さ: 歩き {director.Motion.WalkNaturalSpeed:F2} m/s、走り {director.Motion.RunNaturalSpeed:F2} m/s。車は {kmh / 3.6f:F2} m/s");
             // -moves "0:1,6:0,7.5:-1" は、その秒から進む向き（右 1、左 -1、止まる 0）を変える。なければ右へ歩き続ける
             var moves = new List<(float time, int side)> { (0f, 1) };
@@ -405,6 +412,7 @@ namespace Window.EditorTools
                     hissAt = -1f;
                 }
                 director.Advance(1f / fps);
+                plan.Advance(director.Motion, 1f / fps);
                 var view = director.View(1920, 1080, i == 0 ? 0f : 1f / fps);
                 view.ShutterTravel = baseView.ShutterTravel;
                 view.Now = i / fps;
@@ -437,6 +445,7 @@ namespace Window.EditorTools
                 if (i / fps >= saveFrom) Save(cloud, material, spriteMaterial, view, sprites, 1920, 1080, $"shots/{name}_film/{i:0000}.png", false);
             }
             Debug.Log($"[Shot] 動きの移り変わり:{log}");
+            Debug.Log($"[Shot] 音:{heard}");
             Debug.Log($"[Shot] shots/{name}_film/ {frames} コマ");
         }
 

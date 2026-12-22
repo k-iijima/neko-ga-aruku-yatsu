@@ -74,6 +74,12 @@ def film(name: str, *rest: str) -> int:
     first = min((int(f.stem) for f in frames.glob("*.png")), default=0)
     code = subprocess.run(["ffmpeg", "-y", "-loglevel", "error", "-framerate", fps, "-start_number", str(first), "-i", str(frames / "%04d.png"),
                            "-c:v", "libx264", "-pix_fmt", "yuv420p", "-crf", "18", str(out)]).returncode
+    if code == 0:
+        import film_sound
+        silent = out.with_name(f"{name}_silent.mp4")
+        out.replace(silent)
+        if not film_sound.attach(silent, first / float(fps), out):
+            silent.replace(out)
     print("film:", out if code == 0 else "ffmpeg が失敗")
     return code
 

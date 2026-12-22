@@ -71,6 +71,9 @@ namespace Window.Core
         /// <summary>着地の動きの間は足が止まる。速さに掛ける倍率。</summary>
         public float SpeedScale => _land > 0f ? 0.15f : 1f;
 
+        /// <summary>進む向きを押されている。壁や端で進めずに止まっていても、押されている間は座らない。</summary>
+        public bool Pushed;
+
         /// <summary>振り向いている最中か。その間は体を進めない。</summary>
         public bool Turning => _turn > 0f;
 
@@ -343,7 +346,7 @@ namespace Window.Core
                 _still = speed < 0.02f ? _still + dt : 0f;
                 if (!run && _still > IdleAfter) next = CatClip.Idle;
                 // 止まったまましばらくすると、座る
-                if (next == CatClip.Idle && SitDownSeconds > 0f && _still > IdleAfter + SitAfter)
+                if (next == CatClip.Idle && SitDownSeconds > 0f && !Pushed && _still > IdleAfter + SitAfter)
                 {
                     _seat = Seat.Down;
                     _seatTime = 0f;

@@ -9,6 +9,17 @@ namespace Window.EditorTools
     /// </summary>
     public sealed class GeneratedArtImport : AssetPostprocessor
     {
+        /// <summary>音は、場面を読むときに全部読んでおく（初めて鳴らすときに遅れない）。長い音だけ、圧縮したまま持つ。</summary>
+        void OnPreprocessAudio()
+        {
+            if (!assetPath.StartsWith("Assets/Art/Audio/")) return;
+            var audio = (AudioImporter)assetImporter;
+            var settings = audio.defaultSampleSettings;
+            settings.preloadAudioData = true;
+            settings.loadType = assetPath.Contains("/amb_town") || assetPath.Contains("/amb_car") ? AudioClipLoadType.CompressedInMemory : AudioClipLoadType.DecompressOnLoad;
+            audio.defaultSampleSettings = settings;
+        }
+
         void OnPreprocessTexture()
         {
             if (assetPath.StartsWith("Assets/DevData/") && assetPath.EndsWith(".detail.png"))

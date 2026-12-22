@@ -42,11 +42,9 @@ namespace Window.App
         public bool autopilot = true;
 
         [Header("音")]
-        public AudioClip meowSound;
-        public AudioClip hissSound;
-        [Range(0f, 1f)] public float hissVolume = 0.8f;
-        public float hissDelay = 0.1f;      // 威嚇を始めてから、口が開くまで（秒）。音はそこで鳴らす
-        public float meowDelay = 0.4f;      // 鳴き始めてから声を出すまで（秒）。口が開くのは 0.76秒で、声は頭の 0.35秒が小さい
+        public AudioClip[] sounds;          // Assets/Art/Audio の全部。名前で選ぶ（SoundPlan）
+
+        [Header("歩ける範囲")]
         public float edgeMargin = 1.5f;
         public bool loopAtEnd = true;
 
@@ -74,11 +72,12 @@ namespace Window.App
         Mesh _quadMesh;
         Camera _camera;
         float _lastViewTime = -1f;
-        bool _wasHissing, _stickJumped, _jumpPressed;
+        bool _stickJumped, _jumpPressed;
         const int NoFinger = -99;
         int _stickFinger = NoFinger;
         Vector2 _stickOrigin, _stickNow;
-        AudioSource _voice;
+        SoundPlan _plan;
+        SoundPlayer _sound;
         Texture2D _hissIcon, _jumpIcon, _discIcon;
         readonly List<SplatSprite> _sprites = new List<SplatSprite>(96);
         WireSet _wires;
@@ -114,12 +113,13 @@ namespace Window.App
             _quad.AddComponent<MeshFilter>().sharedMesh = _quadMesh;
             _quad.AddComponent<MeshRenderer>().sharedMaterial = _present;
 
-            // 音は、ネコの声だけ。聞く側（AudioListener）がなければ、カメラに付ける
-            _voice = gameObject.GetComponent<AudioSource>();
-            if (_voice == null) _voice = gameObject.AddComponent<AudioSource>();
-            _voice.playOnAwake = false;
-            _voice.spatialBlend = 0f;
-            if (FindFirstObjectByType<AudioListener>() == null) gameObject.AddComponent<AudioListener>();
+            if (Application.isPlaying && sounds != null)
+            {
+                // 聞く側（AudioListener）がなければ、カメラに付ける
+                if (FindFirstObjectByType<AudioListener>() == null) gameObject.AddComponent<AudioListener>();
+                _sound = new SoundPlayer(transform, sounds);
+                _plan = new SoundPlan(System.Environment.TickCount) { Play = _sound.Play };
+            }
 
             Restart();
             RenderPipelineManager.beginCameraRendering += OnBeginCamera;
@@ -128,6 +128,9 @@ namespace Window.App
         void OnDisable()
         {
             RenderPipelineManager.beginCameraRendering -= OnBeginCamera;
+            _sound?.Dispose();
+            _sound = null;
+            _plan = null;
             _cloud?.Dispose();
             _cloud = null;
             _director = null;
@@ -151,6 +154,7 @@ namespace Window.App
             });
             _lastViewTime = -1f;
             _director.Visitor = Visitor();
+            if (_plan != null) _director.Foley.Cue = _plan.On;
         }
 
         /// <summary>奥の屋根で待つ別のネコ。絵か屋根の縁がなければ null（出さない）。</summary>
@@ -173,22 +177,13 @@ namespace Window.App
             if (!Application.isPlaying || _director == null) return;
             ReadInput();
             _director.Advance(Mathf.Min(Time.deltaTime, 0.1f));
+            _plan?.Advance(_director.Motion, Time.deltaTime);
+            _sound?.Advance(Time.deltaTime);
             // 景色はくり返さないので、右の端まで歩いて、まだ右へ進もうとしていたら、頭に戻る（仮）。右へは歩き続けられる
             if (loopAtEnd && _director.AtEnd > 0 && _director.Move > 0 && _director.Body.Grounded && _director.Body.Maneuver == CatManeuver.None)
             {
                 Restart();
-                return;
             }
-            // 威嚇が始まったら、口が開く頃に声を出す。絵だけ、音だけで伝えない
-            bool calling = _director.Motion.Calling;
-            if (calling && !_wasHissing)
-            {
-                bool hiss = _director.Motion.Call == CatClip.Hiss;
-                _voice.clip = hiss ? hissSound : meowSound;
-                _voice.volume = hissVolume;
-                if (_voice.clip != null) _voice.PlayDelayed(hiss ? hissDelay : meowDelay);
-            }
-            _wasHissing = calling;
         }
 
         /// <summary>

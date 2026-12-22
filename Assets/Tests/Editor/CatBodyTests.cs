@@ -682,7 +682,7 @@ namespace Window.Tests
         }
 
         // 高さ rise の面の前まで歩かせ、操縦が始めた動きを返す。よじ登る・届かずに落ちるの動きも渡す
-        static CatManeuver ClimbAt(float rise, out CatBody b, out TerrainGrid t)
+        internal static CatManeuver ClimbAt(float rise, out CatBody b, out TerrainGrid t)
         {
             float top = 0.5f + rise;
             t = Ground(x => x < 5f ? 0.5f : top);

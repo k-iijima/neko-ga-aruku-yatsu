@@ -81,8 +81,13 @@ namespace Window.App
             _upSeconds = _upPath.Duration * Mathf.Clamp(Mathf.Sqrt(ratio * _upPath.AirAccel / CatBody.Gravity), CatBody.MinPathScale, CatBody.MaxPathScale);
         }
 
+        /// <summary>この一刻みで、塀の上に足が着いた。</summary>
+        public bool JustLanded { get; private set; }
+
         public void Advance(float dt, float catX)
         {
+            float landsAt = _startAt + _dropLead + _fall + Pause + _upSeconds * _up.Meta.air_to;
+            JustLanded = _startAt >= 0f && _time < landsAt && _time + dt >= landsAt;
             _time += dt;
             if (_startAt < 0f && catX >= _triggerX) _startAt = _time;
         }
