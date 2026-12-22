@@ -149,6 +149,7 @@ namespace Window.App
                 Mpp = metersPerPixel, Speed = kmh / 3.6f, CatOffset = catOffset, FovDeg = fovDeg, Follow = follow,
                 ToSun = CatDirector.SunDirection(sun.x, sun.y),
                 Start = new Vector3(startX, _cloud.TrackHeight, _cloud.TrackDepth), Autopilot = autopilot,
+                Seed = (uint)System.Environment.TickCount,
                 // 景色のある区間の中だけを歩ける。端では止まる
                 MinX = _cloud.TrackMinX + edgeMargin, MaxX = _cloud.TrackMaxX - edgeMargin,
             });

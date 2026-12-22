@@ -340,6 +340,7 @@ namespace Window.EditorTools
             {
                 Mpp = Num(a[2]), Speed = kmh / 3.6f, CatOffset = catOffset, FovDeg = Num(Arg("-fov") ?? RoadSpec.HorizontalFovDeg.ToString(CultureInfo.InvariantCulture)),
                 Follow = Num(Arg("-follow") ?? "-1"), ToSun = CatDirector.SunDirection(Num(sun[0]), Num(sun[1])), Start = camStart, Autopilot = true,
+                Seed = (uint)Num(Arg("-seed") ?? "1"),
                 // 実機の場面（CatStage）と同じく、景色のある区間の中だけを歩ける
                 MinX = cloud.TrackMinX + 1.5f, MaxX = cloud.TrackMaxX - 1.5f,
             });
@@ -365,6 +366,7 @@ namespace Window.EditorTools
             };
             director.Foley.Cue = plan.On;
             Debug.Log($"[Shot] 等倍での速さ: 歩き {director.Motion.WalkNaturalSpeed:F2} m/s、走り {director.Motion.RunNaturalSpeed:F2} m/s。車は {kmh / 3.6f:F2} m/s");
+            director.Butterfly.Happened = what => log.Append($" {director.Time:F2}s {what}");
             // -moves "0:1,6:0,7.5:-1" は、その秒から進む向き（右 1、左 -1、止まる 0）を変える。なければ右へ歩き続ける
             var moves = new List<(float time, int side)> { (0f, 1) };
             if (Arg("-moves") != null)

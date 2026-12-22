@@ -1,18 +1,20 @@
-"""止まっている間の仕草（座る、座っている、顔を洗う、立つ）の連番を作る。
+"""止まっている間の仕草（座る、座っている、顔を洗う、つつく、立つ）の連番を作る。
 
-    python tools/sit_clip.py        # → Assets/Generated/animation/cat_5p_{sitdown,sit,wash,rise}
+    python tools/sit_clip.py        # → Assets/Generated/animation/cat_5p_{sitdown,sit,wash,poke,rise}
 
-元の動画は3本（tools/video_catalog.json）。cat_5_sit は、立った絵から始めて、腰を下ろし、座ったまま まわりを見る。
-cat_5_wash と cat_5_rise は、cat_5_sit の座ったコマ（SEAT）を最初の1コマにして作ったので、3本の座った姿勢がつながる。
+元の動画は4本（tools/video_catalog.json）。cat_5_sit は、立った絵から始めて、腰を下ろし、座ったまま まわりを見る。
+cat_5_wash、cat_5_poke、cat_5_rise は、cat_5_sit の座ったコマ（SEAT）を最初の1コマにして作ったので、座った姿勢がつながる。
 
     sitdown  cat_5_sit の、立っている所から座り終わるまで
     sit      cat_5_sit の、座っている間。ゲームでは、端まで行ったら逆向きに戻してくり返す
     wash     cat_5_wash の全部（前足をなめ、耳の後ろから鼻へ拭う。2回）
+    poke     cat_5_poke の全部（前の小さな物を、前足で2回つつき、間を置いてもう1回）
     rise     cat_5_rise の、座っている所から四つ足で立つまで
 
 生成した動画は、途中でネコを拡大する（座る間に 1.36倍、立つ間に 1.36 → 1.51倍）。コマごとの倍率は、胴（輪郭からしっぽと
 脚を削った塊）の面積から取る（tools/climb_clip.py と同じ）。座った姿勢でも、立った高さに対する座高が 1.24倍になり、
-実物の比（1.25〜1.35）と合う。位置は、地面に着いたままの前足を基準にそろえる。4つの動きは同じ枠に置くので、切り替えても
+実物の比（1.25〜1.35）と合う。位置は、地面に着いたままの前足を基準にそろえる。つつく動画は、
+大きさも後ろ足の位置も変わらない（測って1画素以内）ので、最初の1コマに合わせて置くだけ。5つの動きは同じ枠に置くので、切り替えても
 絵が動かない。座った腰としっぽは、前足の着く線より約1.7cm 下に写る（meta の floor_px。ゲームでは、その分だけ絵を下げる）。
 """
 import json
@@ -22,6 +24,7 @@ import cv2
 import numpy as np
 
 from climb_clip import torso_size
+from pose_fit import shift_to, warp
 from video_frames import back_height, key_green
 import clip_links
 
@@ -31,6 +34,9 @@ BASE_MPP = 0.00065
 FPS = 24
 SEAT = 62                 # cat_5_sit のこのコマを、cat_5_wash と cat_5_rise の最初の1コマにした
 SIT_FROM, SIT_TO = 18, 60 # sitdown に使う範囲。動画の頭の1歩（コマ 0〜17）は使わない。始めは、歩きの姿勢に近いコマを SIT_FROM から 6コマの中で選ぶ
+TAPS = (58, 68, 109)      # つつく動画で、前足の先が塀に着くコマ
+SPOT = (984, 648)         # つつく動画の画面で、つつかれる物がいる所（前足の先が届く、すぐ先の塀の上）
+SETTLE = 12               # つつく動画の終わりを、座っている絵の頭へ寄せるコマ数
 RISE_FROM = 14            # rise の始め（座ったまま動かない頭の所は使わない）
 RISE_TO = (40, 80)        # rise の終わりは、歩きの姿勢にいちばん近いコマをこの範囲から選ぶ
 CANVAS = (940, 560)       # 枠（幅、高さ）。立った姿勢の頭は、前足より 20cm ほど前に出る
@@ -76,6 +82,14 @@ def place(frames: list, zoom: np.ndarray, paw: np.ndarray) -> list:
     return out
 
 
+def alone(frame: np.ndarray) -> np.ndarray:
+    """ネコだけを残す。つつく動画には、頼んでいない小さな虫が描かれた（コマ 113〜146）。ゲームでは、別に作ったチョウを置く。"""
+    n, label, stat, _ = cv2.connectedComponentsWithStats((frame[..., 3] > 40).astype(np.uint8))
+    out = frame.copy()
+    out[label != 1 + int(np.argmax(stat[1:, cv2.CC_STAT_AREA]))] = 0
+    return out
+
+
 def main() -> None:
     sit, wash, rise = load("cat_5_sit"), load("cat_5_wash"), load("cat_5_rise")
     alpha = lambda f: f[..., 3] > 128
@@ -93,6 +107,15 @@ def main() -> None:
         return np.stack([smooth(p[:, 0], 7), smooth(p[:, 1], 7)], axis=1)
     ps, pw, pr = paws(sit), paws(wash), paws(rise)
     placed_sit, placed_wash, placed_rise = place(sit, zs, ps), place(wash, zw, pw), place(rise, zr, pr)
+
+    # つつく: 倍率も位置も、最初の1コマ（座っている絵の頭と同じ姿）のまま
+    poke = [alone(f) for f in load("cat_5_poke")]
+    px, py = pw[0]
+    placed_poke = place(poke, np.full(len(poke), zs[SEAT]), [(px, py)] * len(poke))
+    flow = shift_to(placed_poke[-1], placed_sit[SEAT])
+    for i in range(SETTLE):
+        placed_poke[i - SETTLE] = warp(placed_poke[i - SETTLE], flow, (i + 1) / SETTLE)
+    spot = AX + (SPOT[0] - px) / zs[SEAT], AY + (SPOT[1] - py) / zs[SEAT]
 
     # 歩きの絵と大きさを合わせる。座る動画の頭（立った姿勢）の背中の高さを、歩きと同じ実寸にする
     walk_frames, walk_meta = clip_links.load(ANIM / "cat_5p_walk")
@@ -116,9 +139,10 @@ def main() -> None:
         "sitdown": (placed_sit[first:SIT_TO + 1], FPS),
         "sit": (placed_sit[SEAT::2], FPS // 2),
         "wash": (placed_wash, FPS),
+        "poke": (placed_poke, FPS),
         "rise": (placed_rise[RISE_FROM:last + 1], FPS),
     }
-    # 立った姿勢の体の真ん中（枠の中の位置）は、座り始めのコマから取り、4つとも同じ所にする。絵は動きごとに切り詰める
+    # 立った姿勢の体の真ん中（枠の中の位置）は、座り始めのコマから取り、どれも同じ所にする。絵は動きごとに切り詰める
     # （座っている絵に、立った姿勢の幅は要らない）
     ys, xs = np.nonzero(clips["sitdown"][0][0][..., 3] > 128)
     centre_x, centre_y = float(xs.mean()), float(ys.mean())
@@ -136,12 +160,14 @@ def main() -> None:
             cv2.imwrite(str(out / f"cat_5p_{name}_{i:03d}.png"), f[y0:y1, x0:x1])
         meta = {"cx": centre_x - x0, "cy": float(y1 - 1 - centre_y), "fps": fps, "ground_px_per_frame": 0.0, "mpp_scale": mpp_scale,
                 "duration": len(frames) / float(fps), "floor_px": floor_px}
+        if name == "poke":
+            meta["taps"], meta["spot_px"] = list(TAPS), float(spot[0]) - x0
         (out / "meta.json").write_text(json.dumps(meta), encoding="utf-8")
         print(f"{name}: {len(frames)} 枚、{meta['duration']:.2f} 秒、枠 {x1 - x0}x{y1 - y0}、前足の線は下端から {floor_px:.0f} 画素")
     x0, y0, x1, y1 = 0, 0, CANVAS[0], CANVAS[1]
     print(f"前足の着く線は、枠の下端から {floor_px:.0f} 画素（{floor_px * mpp * 100:.1f}cm）上")
 
-    # 確かめ用: 4つの動きを並べる（shots/sit_clips.jpg）
+    # 確かめ用: 5つの動きを並べる（shots/sit_clips.jpg）
     pick = []
     for name, (frames, _) in clips.items():
         for i in np.linspace(0, len(frames) - 1, 8).astype(int):

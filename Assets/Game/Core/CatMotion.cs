@@ -2,7 +2,7 @@ using System;
 
 namespace Window.Core
 {
-    public enum CatClip { Walk, Run, Air, Fall, Land, Squeeze, JumpUp, JumpDown, Turn, Idle, JumpOver, Hiss, Meow, Scramble, Slip, SitDown, Sit, Wash, Rise, LieDown, Lie, LieRise, Curl, Sleep, Stretch }
+    public enum CatClip { Walk, Run, Air, Fall, Land, Squeeze, JumpUp, JumpDown, Turn, Idle, JumpOver, Hiss, Meow, Scramble, Slip, SitDown, Sit, Wash, Rise, LieDown, Lie, LieRise, Curl, Sleep, Stretch, Poke }
 
     /// <summary>体の状態から、どの動きの何秒目を見せるかを決める。</summary>
     public sealed class CatMotion
@@ -23,6 +23,7 @@ namespace Window.Core
         public const float LieAfter = 12f;           // 座っている時間（顔を洗う間は数えない）がこれを超えたら、寝そべる（秒）
         public const float SitUpPace = 1.5f;         // 寝そべりかけ・丸まりかけで押されたとき、元の姿へ戻す速さ（元の速さの何倍か）
         public const float SettlePace = 3f;          // しっぽを振っている途中で押されたとき、立つ絵の最初の姿勢まで動かす速さ（元の速さの何倍か）
+        public const float WithdrawPace = 7.5f;      // つついている途中で押されたとき、手を引いて座った姿へ戻す速さ（元の速さの何倍か）
         public const float SleepAfter = 20f;         // 寝そべっている時間がこれを超えたら、丸まって寝る（秒）
 
         /// <summary>
@@ -30,6 +31,13 @@ namespace Window.Core
         /// 入れる。SitDownSeconds が 0 なら、座らない（絵がないとき、テスト）。
         /// </summary>
         public float SitDownSeconds, RiseSeconds, WashSeconds, SitLoopSeconds;
+
+        /// <summary>前の小さな物を、前足でつつくのにかかる秒数。0 なら、つつかない。</summary>
+        public float PokeSeconds;
+        /// <summary>目の前に、つつきたくなる物が止まっている。座っていれば、手を出す。</summary>
+        public bool Tempted;
+        /// <summary>つつくのをやめて、手を引いている最中か。</summary>
+        public bool Withdrawing => _seat == Seat.Withdrawing;
 
         /// <summary>
         /// 寝そべる、寝そべった姿から立つのにかかる秒数と、寝そべっている絵の片道の長さ。LieDownSeconds が 0 なら、寝そべらない。
@@ -57,7 +65,7 @@ namespace Window.Core
         /// ほかの動きから歩きに戻るとき、歩きの1周のどこから始めるか（0〜1。動きごと）。その動きの最後の姿勢に、
         /// いちばん近い歩きの姿勢から続ける。決まった所から始めると、脚の位置が合わずに絵が跳ぶ。
         /// </summary>
-        public readonly float[] WalkEntry = new float[25];
+        public readonly float[] WalkEntry = new float[26];
         /// <summary>歩きの1周の中の、今の位置（0〜1）。</summary>
         public float WalkPhase => WalkLoopSeconds > 0f ? Time / WalkLoopSeconds % 1f : 0f;
         /// <summary>向いている向き。右が 1、左が -1。止まっている間は、最後に動いた向きのまま。</summary>
@@ -108,23 +116,30 @@ namespace Window.Core
             return true;
         }
 
-        /// <summary>座っている（座りかけ、顔を洗っている最中、寝そべっている間、寝ている間、立ちかけを含む）。その間は体を進めない。</summary>
+        /// <summary>座っている（座りかけ、顔を洗っている最中、つついている最中、寝そべっている間、寝ている間、立ちかけを含む）。その間は体を進めない。</summary>
         public bool Seated => _seat != Seat.None;
 
         /// <summary>
         /// 座っているネコを立たせる。立ち終わると、歩きの絵に戻る。座りかけの途中なら、そこまで下ろした腰を上げるだけなので、
         /// 立つ動きを途中から始める。寝そべっていれば、しっぽを下ろして、その姿から立つ。寝そべりかけの途中なら、座った姿へ戻ってから立つ
         /// （寝そべる絵を逆にたどるので、絵が跳ばない）。寝ていれば、起きて伸びをしてから立つ。丸まりかけの途中なら、
-        /// 寝そべった姿へ戻ってから立つ。
+        /// 寝そべった姿へ戻ってから立つ。つついている途中なら、手を引いてから立つ。
         /// </summary>
         public bool BeginRise()
         {
             if (_seat == Seat.None || _seat == Seat.Rising || _seat == Seat.LieRising || _seat == Seat.SittingUp
-                || _seat == Seat.Settling || _seat == Seat.Uncurling || _seat == Seat.Stretching) return false;
+                || _seat == Seat.Settling || _seat == Seat.Withdrawing || _seat == Seat.Uncurling || _seat == Seat.Stretching) return false;
             if (_seat == Seat.Sleeping)
             {
                 _seat = Seat.Stretching;
                 _seatTime = 0f;
+                return true;
+            }
+            if (_seat == Seat.Poking)
+            {
+                // つつく絵は、始めも終わりも座った姿。近いほうへ素早く動かしてから立つ
+                _seat = Seat.Withdrawing;
+                _gate = _seatTime < PokeSeconds * 0.5f ? 0f : PokeSeconds;
                 return true;
             }
             if (_seat == Seat.Curling)
@@ -164,9 +179,9 @@ namespace Window.Core
         /// <summary>丸まって寝ている（丸まりかけ、起きて伸びをしている間は含まない）。</summary>
         public bool Asleep => _seat == Seat.Sleeping;
 
-        enum Seat { None, Down, Seated, Washing, Rising, LyingDown, Lying, Settling, SittingUp, LieRising, Curling, Sleeping, Uncurling, Stretching }
+        enum Seat { None, Down, Seated, Washing, Poking, Withdrawing, Rising, LyingDown, Lying, Settling, SittingUp, LieRising, Curling, Sleeping, Uncurling, Stretching }
         Seat _seat;
-        float _gate;                     // 立つ前に動かしていく姿勢（寝そべっている絵の秒数）
+        float _gate;                     // 立つ前に動かしていく姿勢（寝そべっている絵、つつく絵の秒数）
         float _seatTime, _washIn, _sat, _lain;
         uint _fidget = 2463534242u;      // 顔を洗う間合いを決める、見た目用の乱数。遊びの乱数とは別
         float _land, _gaitHold, _turn, _still, _hiss, _callSeconds = 1f;
@@ -243,8 +258,9 @@ namespace Window.Core
                 // しばらく座っていると、寝そべる（寝そべる絵も、座っている絵の最初の姿勢から始まる）。寝そべったら、押されるまで
                 // しっぽを揺らす。そのまま長く放っておくと、丸まって寝る（丸まる絵は、寝そべっている絵の最初の姿勢から始まる）。
                 // 寝たら、押されるまでそのまま
-                _seatTime += _seat == Seat.SittingUp || _seat == Seat.Uncurling ? -dt * SitUpPace : dt;
-                next = _seat == Seat.Down ? CatClip.SitDown : _seat == Seat.Washing ? CatClip.Wash : _seat == Seat.Rising ? CatClip.Rise
+                if (_seat == Seat.Withdrawing) _seatTime = _seatTime < _gate ? Math.Min(_gate, _seatTime + dt * WithdrawPace) : Math.Max(_gate, _seatTime - dt * WithdrawPace);
+                else _seatTime += _seat == Seat.SittingUp || _seat == Seat.Uncurling ? -dt * SitUpPace : dt;
+                next = _seat == Seat.Down ? CatClip.SitDown : _seat == Seat.Washing ? CatClip.Wash : _seat == Seat.Poking || _seat == Seat.Withdrawing ? CatClip.Poke : _seat == Seat.Rising ? CatClip.Rise
                     : _seat == Seat.LyingDown || _seat == Seat.SittingUp ? CatClip.LieDown : _seat == Seat.Lying || _seat == Seat.Settling ? CatClip.Lie
                     : _seat == Seat.LieRising ? CatClip.LieRise : _seat == Seat.Curling || _seat == Seat.Uncurling ? CatClip.Curl
                     : _seat == Seat.Sleeping ? CatClip.Sleep : _seat == Seat.Stretching ? CatClip.Stretch : CatClip.Sit;
@@ -261,7 +277,13 @@ namespace Window.Core
                     _sat += dt;
                     float loop = 2f * SitLoopSeconds;
                     bool atStart = Clip != CatClip.Sit || loop <= 0f || Time % loop < dt * 1.5f;
-                    if (_sat >= LieAfter && LieDownSeconds > 0f && atStart)
+                    if (Tempted && PokeSeconds > 0f && atStart)
+                    {
+                        _seat = Seat.Poking;
+                        _seatTime = 0f;
+                        next = CatClip.Poke;
+                    }
+                    else if (_sat >= LieAfter && LieDownSeconds > 0f && atStart)
                     {
                         _seat = Seat.LyingDown;
                         _seatTime = 0f;
@@ -281,6 +303,14 @@ namespace Window.Core
                     _fidget ^= _fidget >> 17;
                     _fidget ^= _fidget << 5;
                     _washIn = WashEvery + (_fidget >> 8) / 16777216f * 8f;
+                    next = CatClip.Sit;
+                }
+                else if (_seat == Seat.Poking && _seatTime >= PokeSeconds)
+                {
+                    // 遊んだ後は、座り直したのと同じ。すぐ顔を洗ったり寝そべったりしない
+                    _seat = Seat.Seated;
+                    _washIn = WashFirst;
+                    _sat = 0f;
                     next = CatClip.Sit;
                 }
                 else if ((_seat == Seat.Rising && _seatTime >= RiseSeconds) || (_seat == Seat.LieRising && _seatTime >= LieRiseSeconds)
@@ -323,7 +353,7 @@ namespace Window.Core
                     _seatTime = 0f;
                     next = CatClip.LieRise;
                 }
-                else if (_seat == Seat.SittingUp && _seatTime <= 0f)
+                else if (_seat == Seat.Withdrawing ? _seatTime == _gate : _seat == Seat.SittingUp && _seatTime <= 0f)
                 {
                     _seat = Seat.Rising;
                     _seatTime = 0f;
@@ -390,6 +420,9 @@ namespace Window.Core
                     break;
                 case CatClip.Wash:
                     Time = Math.Min(1f, _seatTime / Math.Max(0.01f, WashSeconds));
+                    break;
+                case CatClip.Poke:
+                    Time = Math.Min(1f, _seatTime / Math.Max(0.01f, PokeSeconds));
                     break;
                 case CatClip.Rise:
                     Time = Math.Min(1f, _seatTime / Math.Max(0.01f, RiseSeconds));

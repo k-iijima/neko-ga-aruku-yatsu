@@ -14,7 +14,8 @@ namespace Window.App
     {
         public const float Step = 1f / 120f;          // 物理を進める刻み（秒）
         const float ShadowLift = 1.5f;
-        const float FootSink = 0.012f, FootBack = 0.05f;
+        const float FootSink = 0.012f;
+        internal const float FootBack = 0.05f;        // 塀の線から、ネコの板まで（m）
         const float SitPace = 1.2f, RisePace = 1.15f, LiePace = 1.4f, LieRisePace = 1.3f, CurlPace = 1.15f, StretchPace = 1.4f;
         // しっぽを垂らした絵を描く奥行き。塀の線より、これだけ手前（m）。塀の手前の面の粒は、線の 3〜15cm 手前に散らばっている
         const float FrontGap = 0.22f;
@@ -35,6 +36,7 @@ namespace Window.App
             public Vector3 ToSun;         // 太陽のある向き
             public Vector3 Start;         // カメラの最初の位置
             public bool Autopilot;        // 段と切れ目の前で、跳び乗る・降りる・跳び越すを自動で始める
+            public uint Seed;             // 見た目の乱数の種（チョウの飛び方）
             public float MinX, MaxX;      // ネコが歩ける範囲（景色のある区間）。同じ値なら限らない
         }
 
@@ -56,6 +58,8 @@ namespace Window.App
         public System.Action<CatClip> ClipChanged;
         /// <summary>奥から跳び乗ってくる別のネコ（試作）。なければ null。</summary>
         public CatVisitor Visitor;
+        /// <summary>座っていると来るチョウ。</summary>
+        public ButterflyVisit Butterfly { get; }
 
         readonly TerrainGrid _terrain;
         readonly LaneData _lane;
@@ -110,6 +114,8 @@ namespace Window.App
             Motion.SitDownSeconds = clips[CatClip.SitDown].Meta.duration / SitPace;
             Motion.RiseSeconds = clips[CatClip.Rise].Meta.duration / RisePace;
             Motion.WashSeconds = clips[CatClip.Wash].Meta.duration;
+            Motion.PokeSeconds = clips[CatClip.Poke].Meta.duration;
+            Butterfly = new ButterflyVisit(clips[CatClip.Poke], settings.Mpp, settings.Seed);
             Motion.SitLoopSeconds = (clips[CatClip.Sit].Frames.Count - 1) / clips[CatClip.Sit].Fps;
             // 寝そべる動きは、起き上がる動画を逆に回した物。実物が座った姿から寝そべるのは 1.5〜2秒
             Motion.LieDownSeconds = clips[CatClip.LieDown].Meta.duration / LiePace;
@@ -236,6 +242,7 @@ namespace Window.App
                 Motion.Pushed = Move != 0;
                 Motion.Advance(Body, Step);
                 Foley.Advance(Motion);
+                Butterfly.Advance(Motion, Body, _terrain, _lane, Step);
 
                 // カメラは、ネコの少し先を写すように横へ付いていく。向きを変えたら、先を写す側もゆっくり入れ替える
                 _look += (Motion.Facing - _look) * (1f - Mathf.Exp(-Step / LookLag));
@@ -307,7 +314,7 @@ namespace Window.App
             bool path = Motion.Clip == CatClip.JumpUp || Motion.Clip == CatClip.JumpDown || Motion.Clip == CatClip.JumpOver
                 || Motion.Clip == CatClip.Scramble || Motion.Clip == CatClip.Slip;
             bool once = Motion.Clip == CatClip.Air || Motion.Clip == CatClip.Land || Motion.Clip == CatClip.Turn || Motion.Clip == CatClip.Hiss || Motion.Clip == CatClip.Meow || path
-                || Motion.Clip == CatClip.SitDown || Motion.Clip == CatClip.Wash || Motion.Clip == CatClip.Rise
+                || Motion.Clip == CatClip.SitDown || Motion.Clip == CatClip.Wash || Motion.Clip == CatClip.Poke || Motion.Clip == CatClip.Rise
                 || Motion.Clip == CatClip.LieDown || Motion.Clip == CatClip.LieRise || Motion.Clip == CatClip.Curl || Motion.Clip == CatClip.Stretch;
             float cm = clip.Mpp(_s.Mpp);
             int n = clip.Frames.Count;
@@ -420,7 +427,7 @@ namespace Window.App
                 _fadeAt = _shownAt;
                 _fadeFront = _shownFront;
                 _fadeStart = Time;
-                bool Sitting(CatClip c) => c == CatClip.Sit || c == CatClip.Rise || c == CatClip.Wash;
+                bool Sitting(CatClip c) => c == CatClip.Sit || c == CatClip.Rise || c == CatClip.Wash || c == CatClip.Poke;
                 // 寝そべる絵の頭は、座ったまま動かないコマなので、ゆっくり重ねられる。立つ絵はすぐ動き出すので、短く重ねる
                 _fadeSeconds = Motion.Clip == CatClip.LieDown ? SeatDissolve
                     : Motion.Clip == CatClip.LieRise || (_shown == CatClip.LieDown && Sitting(Motion.Clip)) ? TailDissolve : Dissolve;
@@ -458,6 +465,7 @@ namespace Window.App
                 sprites.Add(Board(_fadeTex, at, _fadeSize, Mathf.Clamp01(2f - 2f * fade), 0.001f, _fadeFront));
             }
             sprites.Add(Board(tex, foot, size, Mathf.Clamp01(2f * fade), 0f, front));
+            Butterfly.Sprites(sprites, _s.ToSun, lit);
             if (_stuckShown > 0.01f)
             {
                 // 「これ以上行けない」印。鼻先の少し先、頭の高さに、ネコより手前に出す。景色を隠さない大きさと濃さにする
