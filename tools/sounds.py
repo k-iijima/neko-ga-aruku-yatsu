@@ -29,19 +29,10 @@ class Cut(NamedTuple):
     high: float = 0.0        # これより高い音を落とす（Hz）
     fade_in: float = 0.003
     fade_out: float = 0.05
-    rms: float = 0.0         # 0 なら PEAK にそろえる。0 より大きければ、音のある間の平均の大きさをこれにそろえる（息、擦れる音）
+    rms: float = 0.0         # 0 なら PEAK にそろえる。0 より大きければ、音のある間の平均の大きさをこれにそろえる（息、車）
 
 
 CUTS = {
-    # 着地。前足と後ろ足の2拍。スマホのスピーカーは低い音が出ないので、ごく低い所は落として、出る所を大きくする
-    "cat_land_1": Cut("cat_land_a", 0.285, 0.70, 280, 5000, fade_out=0.2),
-    "cat_land_2": Cut("cat_land_b", 0.000, 0.42, 110, 4000, fade_out=0.2),
-    # 爪が角に掛かる音、後ろ足が壁を掻く音、すべり落ちる音
-    "cat_claw_hook": Cut("cat_claw_b", 0.270, 0.520, 500, fade_out=0.06),
-    "cat_claw_scrape_1": Cut("cat_claw_b", 0.555, 0.720, 500, fade_in=0.01, fade_out=0.05),
-    "cat_claw_scrape_2": Cut("cat_claw_b", 0.700, 0.870, 500, fade_in=0.01, fade_out=0.03),
-    "cat_claw_scrape_3": Cut("cat_claw_a", 0.460, 0.660, 700, fade_in=0.01, fade_out=0.08),
-    "cat_claw_slide": Cut("cat_claw_c", 0.300, 0.880, 900, fade_in=0.05, fade_out=0.25, rms=0.09),
     # 寝息。胸の上下（約1.25秒ずつ）に合わせて、吸う息と吐く息を分けておく
     "cat_breath_in": Cut("cat_breath_a", 0.300, 1.640, 250, 9000, fade_in=0.35, fade_out=0.40, rms=0.10),
     "cat_breath_out": Cut("cat_breath_a", 2.240, 3.500, 250, 7000, fade_in=0.12, fade_out=0.80, rms=0.08),
@@ -90,18 +81,6 @@ def cut(c: Cut) -> np.ndarray:
     return x * c.rms / level[level > level.max() * 0.3].mean()
 
 
-def pats() -> np.ndarray:
-    """着地の3つ目。離れて鳴る3回の「ぽん」から2つ取り、前足、後ろ足の間合いに詰める。高い音が強いので、大きく落とす。"""
-    x = band(load("cat_land_c").mean(1, keepdims=True), 110, 1800)
-    front, hind = x[round(0.33 * RATE):round(0.60 * RATE)], x[round(0.655 * RATE):round(0.95 * RATE)]
-    gap = round(0.085 * RATE)
-    y = np.zeros((gap + len(hind), 1))
-    y[:len(front)] += front * 0.8 / np.abs(front).max()
-    y[gap:] += hind / np.abs(hind).max()
-    y *= np.minimum(1, (len(y) - 1 - np.arange(len(y))) / (0.12 * RATE))[:, None]
-    return y * PEAK / np.abs(y).max()
-
-
 def town() -> np.ndarray:
     """遠くの街の音。途中の盛り上がり（19秒）が、くり返すたびに聞こえないように均し、終わりと始めを重ねて切れ目をなくす。"""
     x = band(load("amb_town"), 90, 6000)[round(0.8 * RATE):round(29.0 * RATE)]
@@ -117,5 +96,4 @@ def town() -> np.ndarray:
 OUT.mkdir(parents=True, exist_ok=True)
 for name, c in CUTS.items():
     save(name, cut(c))
-save("cat_land_3", pats())
 save("amb_town", town())

@@ -235,7 +235,7 @@ namespace Window.App
                 CatPilot.Catch(_terrain, Body, _scramble, _slip);
                 Motion.Pushed = Move != 0;
                 Motion.Advance(Body, Step);
-                Foley.Advance(Body, Motion);
+                Foley.Advance(Motion);
 
                 // カメラは、ネコの少し先を写すように横へ付いていく。向きを変えたら、先を写す側もゆっくり入れ替える
                 _look += (Motion.Facing - _look) * (1f - Mathf.Exp(-Step / LookLag));
@@ -252,7 +252,6 @@ namespace Window.App
                 _stuckShown = Mathf.MoveTowards(_stuckShown, Stuck != 0 ? 1f : 0f, Step * 5f);
 
                 Visitor?.Advance(Step, Body.X);
-                if (Visitor != null && Visitor.JustLanded) Foley.Cue?.Invoke(CatCue.OtherLand, 1f);
                 if (Motion.Clip == _last) continue;
                 _last = Motion.Clip;
                 ClipChanged?.Invoke(_last);

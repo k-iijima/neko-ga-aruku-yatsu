@@ -13,8 +13,8 @@ namespace Window.View
 
     /// <summary>
     /// どの音を、どの大きさで、いつ鳴らすかを決める。実機（SoundPlayer）と撮影の道具（Shot）の両方が、これを使う。
-    /// - ネコの体の音: CatFoley の合図で鳴らす。同じ音が続けて出ないように選び、高さを少しずつ変える。
-    /// - 周りの音: 遠くの街の音をくり返し、その上に、鳥、カラス、車をばらばらの間合いで鳴らす。
+    /// - ネコの体の音: CatFoley の合図で鳴らす。高さを少しずつ変える。
+    /// - 周りの音: 遠くの街の音をくり返し、その上に、鳥、カラス、車をばらばらの間合いで鳴らす。鳥は、同じ声が続けて出ないように選ぶ。
     /// 見る人は道の向かいにいるので、ネコの声より、ほかの音はずっと小さい。
     /// </summary>
     public sealed class SoundPlan
@@ -30,7 +30,7 @@ namespace Window.View
 
         // 見た目用と同じく、遊びの乱数とは別
         readonly Random _random;
-        readonly int[] _last = new int[4];
+        readonly int[] _last = new int[2];
         float _sparrow, _bulbul, _crow, _car;
         bool _wasCalling;
 
@@ -44,33 +44,7 @@ namespace Window.View
         }
 
         /// <summary>ネコの体の音。</summary>
-        public void On(CatCue cue, float strength)
-        {
-            switch (cue)
-            {
-                case CatCue.Land:
-                    Shoot("cat_land_" + Pick(0, 3), 0.60f * strength, Between(0.94f, 1.06f), 0f);
-                    break;
-                case CatCue.OtherLand:
-                    Shoot("cat_land_" + Pick(0, 3), 0.30f * strength, Between(0.88f, 0.96f), 0.2f);
-                    break;
-                case CatCue.Hook:
-                    Shoot("cat_claw_hook", 0.30f, Between(0.95f, 1.05f), 0f);
-                    break;
-                case CatCue.Scrape:
-                    Shoot("cat_claw_scrape_" + Pick(1, 3), Between(0.14f, 0.22f), Between(0.93f, 1.08f), 0f);
-                    break;
-                case CatCue.Slide:
-                    Shoot("cat_claw_slide", 0.30f, Between(0.96f, 1.04f), 0f);
-                    break;
-                case CatCue.BreathIn:
-                    Shoot("cat_breath_in", 0.14f, Between(0.98f, 1.03f), 0f);
-                    break;
-                case CatCue.BreathOut:
-                    Shoot("cat_breath_out", 0.14f, Between(0.98f, 1.03f), 0f);
-                    break;
-            }
-        }
+        public void On(CatCue cue) => Shoot(cue == CatCue.BreathIn ? "cat_breath_in" : "cat_breath_out", 0.14f, Between(0.98f, 1.03f), 0f);
 
         /// <summary>時間を進める。声は、鳴く・威嚇する動きが始まった時に、口が開く頃に合わせて出す。</summary>
         public void Advance(CatMotion motion, float dt)
@@ -88,14 +62,14 @@ namespace Window.View
                 float pan = Between(-0.7f, 0.7f), volume = Between(0.08f, 0.16f), pitch = Between(0.95f, 1.06f), at = 0f;
                 for (int n = 1 + _random.Next(4); n > 0; n--)
                 {
-                    Shoot("amb_sparrow_" + Pick(2, 6), volume * Between(0.7f, 1f), pitch * Between(0.98f, 1.02f), pan, at);
+                    Shoot("amb_sparrow_" + Pick(0, 6), volume * Between(0.7f, 1f), pitch * Between(0.98f, 1.02f), pan, at);
                     at += Between(0.35f, 1.1f);
                 }
                 _sparrow = at + Between(3f, 14f);
             }
             if ((_bulbul -= dt) <= 0f)
             {
-                Shoot("amb_bulbul_" + Pick(3, 2), Between(0.05f, 0.11f), Between(0.95f, 1.05f), Between(-0.8f, 0.8f));
+                Shoot("amb_bulbul_" + Pick(1, 2), Between(0.05f, 0.11f), Between(0.95f, 1.05f), Between(-0.8f, 0.8f));
                 _bulbul = Between(15f, 45f);
             }
             if ((_crow -= dt) <= 0f)

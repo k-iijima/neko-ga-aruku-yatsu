@@ -131,9 +131,6 @@ namespace Window.Core
         /// <summary>よじ登る・届かずに落ちる動きで、前足を掛ける面の角。</summary>
         public float ManeuverEdgeX { get; private set; }
         public float ManeuverEdgeY { get; private set; }
-        /// <summary>今の決まった動きで、前足が面の角に掛かる所と、足が着く所（進み具合）。</summary>
-        public float ManeuverCatchAt => _path.CatchAt;
-        public float ManeuverLandAt => _path.AirTo;
         /// <summary>
         /// 空中で、前足だけが足場の角に掛かって止まっている。体の当たり判定の一部が足場に掛かっただけでは、乗れたことに
         /// しない（前足だけで宙に立って見える）。よじ登るか、ずり落ちるかは CatPilot.Catch が決める。決めなければ、次の一歩で落ちる。
