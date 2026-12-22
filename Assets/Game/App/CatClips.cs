@@ -71,6 +71,7 @@ namespace Window.App
             (CatClip.SitDown, "sitdown"), (CatClip.Sit, "sit"), (CatClip.Wash, "wash"), (CatClip.Rise, "rise"),
             (CatClip.Scramble, "scramble"), (CatClip.Slip, "slip"),
             (CatClip.LieDown, "liedown"), (CatClip.Lie, "lie"), (CatClip.LieRise, "lierise"),
+            (CatClip.Curl, "curl"), (CatClip.Sleep, "sleep"), (CatClip.Stretch, "stretch"),
         };
 
         readonly Dictionary<CatClip, CatClipData> _clips = new Dictionary<CatClip, CatClipData>();

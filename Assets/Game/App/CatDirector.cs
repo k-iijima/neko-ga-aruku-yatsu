@@ -15,7 +15,7 @@ namespace Window.App
         public const float Step = 1f / 120f;          // 物理を進める刻み（秒）
         const float ShadowLift = 1.5f;
         const float FootSink = 0.012f, FootBack = 0.05f;
-        const float SitPace = 1.2f, RisePace = 1.15f, LiePace = 1.4f, LieRisePace = 1.3f;
+        const float SitPace = 1.2f, RisePace = 1.15f, LiePace = 1.4f, LieRisePace = 1.3f, CurlPace = 1.15f, StretchPace = 1.4f;
         // しっぽを垂らした絵を描く奥行き。塀の線より、これだけ手前（m）。塀の手前の面の粒は、線の 3〜15cm 手前に散らばっている
         const float FrontGap = 0.22f;
         const float SeatDissolve = 0.24f;             // 座った姿と寝そべる絵を入れ替える秒数。しっぽの置き方が違うので、ゆっくり重ねる
@@ -111,6 +111,9 @@ namespace Window.App
             Motion.LieDownSeconds = clips[CatClip.LieDown].Meta.duration / LiePace;
             Motion.LieRiseSeconds = clips[CatClip.LieRise].Meta.duration / LieRisePace;
             Motion.LieLoopSeconds = (clips[CatClip.Lie].Frames.Count - 1) / clips[CatClip.Lie].Fps;
+            // 丸まるのは、動画に近い速さでゆっくり（約3.5秒）。起きて伸びをして立つのは、立ち終わるまで動かせないので速める（約3.5秒）
+            Motion.CurlSeconds = clips[CatClip.Curl].Meta.duration / CurlPace;
+            Motion.StretchSeconds = clips[CatClip.Stretch].Meta.duration / StretchPace;
         }
 
         /// <summary>
@@ -290,14 +293,14 @@ namespace Window.App
                 || Motion.Clip == CatClip.Scramble || Motion.Clip == CatClip.Slip;
             bool once = Motion.Clip == CatClip.Air || Motion.Clip == CatClip.Land || Motion.Clip == CatClip.Turn || Motion.Clip == CatClip.Hiss || Motion.Clip == CatClip.Meow || path
                 || Motion.Clip == CatClip.SitDown || Motion.Clip == CatClip.Wash || Motion.Clip == CatClip.Rise
-                || Motion.Clip == CatClip.LieDown || Motion.Clip == CatClip.LieRise;
+                || Motion.Clip == CatClip.LieDown || Motion.Clip == CatClip.LieRise || Motion.Clip == CatClip.Curl || Motion.Clip == CatClip.Stretch;
             float cm = clip.Mpp(_s.Mpp);
             int n = clip.Frames.Count;
             int frame = once ? Mathf.Min(n - 1, Mathf.RoundToInt(Motion.Time * (n - 1))) : Mathf.FloorToInt(Motion.Time * clip.Fps) % n;
-            if ((Motion.Clip == CatClip.Sit || Motion.Clip == CatClip.Lie) && n > 1)
+            if ((Motion.Clip == CatClip.Sit || Motion.Clip == CatClip.Lie || Motion.Clip == CatClip.Sleep) && n > 1)
             {
-                // 座っている絵と寝そべっている絵は、端まで行ったら逆向きに戻す（まわりを見る、しっぽを揺らすといった小さな動き
-                // なので、逆に回しても不自然でない）
+                // 座っている絵、寝そべっている絵、寝ている絵は、端まで行ったら逆向きに戻す（まわりを見る、しっぽを揺らす、
+                // 呼吸するといった小さな動きなので、逆に回しても不自然でない）
                 int k = Mathf.FloorToInt(Motion.Time * clip.Fps) % (2 * n - 2);
                 frame = k < n ? k : 2 * n - 2 - k;
             }
@@ -422,6 +425,8 @@ namespace Window.App
                 if (Standing(_shown) && Standing(Motion.Clip) && size.x * _shownSize.x > 0f) _fadeStart = -1f;
                 // 寝そべる絵の最後のコマと、寝そべっている絵の始めのコマは、同じ絵
                 if (_shown == CatClip.LieDown && Motion.Clip == CatClip.Lie) _fadeStart = -1f;
+                // 丸まる絵は寝そべっている絵の最初のコマから始まり、寝ている絵は丸まる絵の最後のコマから始まる
+                if ((_shown == CatClip.Lie && Motion.Clip == CatClip.Curl) || (_shown == CatClip.Curl && Motion.Clip == CatClip.Sleep)) _fadeStart = -1f;
             }
             _shown = Motion.Clip;
             _shownFront = front;

@@ -2,6 +2,7 @@
 
     python tools/lie_stage.py            # → tools/refs/cat_5_lie_first.png（座った姿）
     python tools/lie_stage.py lying      # → tools/refs/cat_5_lying_first.png（寝そべった姿。cat_5_lie.mp4 が要る）
+    python tools/lie_stage.py asleep     # → tools/refs/cat_5_asleep_first.png（丸まって寝た姿。cat_5_curl.mp4 が要る）
 
 寝そべったネコは、しっぽを塀の手前の面に垂らす。床の見えない緑の背景では、垂らす先がない。塀の手前の面を青で描いて
 おくと、上端が「塀の上」、青い面が「しっぽの垂れる所」になる。青は緑と一緒に抜く（tools/lie_clip.py）。
@@ -9,6 +10,9 @@
 
 寝そべった姿は cat_5_lie の最後のコマ。この動画は、寝そべる途中でカットが入り、ネコが約1.57倍に拡大した（頭の大きさで
 測った）。そのままでは、起き上がったときに頭が画面から出るので、縮めて、塀の上端を下げて置き直す。
+
+丸まって寝た姿は cat_5_curl の最後のコマ。塀の上端も大きさも動いていないので、抜いて、同じ所に置き直すだけ
+（動画の圧縮で付いた色むらを、平らな緑と青に戻す）。
 """
 from pathlib import Path
 
@@ -55,9 +59,24 @@ def lying() -> None:
     print(out.name, f"塀の上端 y={LYING_TOP}")
 
 
+def asleep() -> None:
+    cap = cv2.VideoCapture(str(ROOT / "data" / "video" / "cat_5_curl.mp4"))
+    cap.set(cv2.CAP_PROP_POS_FRAMES, cap.get(cv2.CAP_PROP_FRAME_COUNT) - 1)
+    ok, frame = cap.read()
+    assert ok, "cat_5_curl.mp4 の最後のコマが読めない"
+    cat = key_wall(frame)
+    a = cat[..., 3:4].astype(np.float32) / 255.0
+    out = ROOT / "tools" / "refs" / "cat_5_asleep_first.png"
+    cv2.imwrite(str(out), (cat[..., :3] * a + stage(LYING_TOP) * (1 - a)).astype(np.uint8))
+    print(out.name, f"塀の上端 y={LYING_TOP}")
+
+
 def main() -> None:
     if "lying" in sys.argv[1:]:
         lying()
+        return
+    if "asleep" in sys.argv[1:]:
+        asleep()
         return
     cat = key_green(cv2.imread(str(ROOT / "tools" / "refs" / "cat_5_sit_first.png")))
     px, py = front_paw(cat[..., 3] > 128)
