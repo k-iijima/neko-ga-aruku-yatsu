@@ -179,6 +179,46 @@ namespace Window.Tests
             Assert.IsTrue(CatPilot.Jump(b, m, 1, 0.5f));
         }
 
+        /// <summary>
+        /// 立つ絵は、しっぽを垂らして前を向いた姿から始まる。しっぽを振っている途中で押されたら、いちばん近いその姿まで素早く
+        /// 動かしてから立つ。その場で立つ絵に替えると、しっぽと頭が二重に見える。
+        /// </summary>
+        [Test]
+        public void PressedWhileSwingingTheTailBringsItDownBeforeStanding()
+        {
+            var t = Ground(x => 1f);
+            for (float wait = 0.1f; wait < 9.2f; wait += 0.7f)
+            {
+                var b = new CatBody(t, 3f, 2f);
+                var m = LyingMotion();
+                m.LieGates = new[] { 0f, 1.9f, 3.8f };
+                Assert.IsTrue(Until(t, b, m, CatClip.Lie));
+                for (float s = 0f; s < wait; s += Dt)
+                {
+                    b.Step(t, Dt, 0f, 0f);
+                    m.Advance(b, Dt);
+                }
+                float Pose() => m.Time % 9f <= 4.5f ? m.Time % 9f : 9f - m.Time % 9f;      // 端まで行ったら逆向きに戻る
+                float last = Pose(), took = 0f;
+                Assert.IsTrue(m.BeginRise());
+                Assert.IsFalse(m.BeginRise());
+                for (float s = 0f; s < 2f && m.Clip != CatClip.LieRise; s += Dt)
+                {
+                    b.Step(t, Dt, 0f, 0f);
+                    m.Advance(b, Dt);
+                    if (m.Clip == CatClip.Lie)
+                    {
+                        Assert.Less(System.Math.Abs(Pose() - last), Dt * CatMotion.SettlePace + 1e-3f);       // 絵は跳ばない
+                        last = Pose();
+                    }
+                    took = s;
+                }
+                Assert.AreEqual(CatClip.LieRise, m.Clip);
+                Assert.Less(System.Math.Min(System.Math.Abs(last), System.Math.Min(System.Math.Abs(last - 1.9f), System.Math.Abs(last - 3.8f))), 1e-3f);
+                Assert.Less(took, 0.35f);
+            }
+        }
+
         [Test]
         public void PressedWhileLyingDownSitsBackUpThenStands()
         {

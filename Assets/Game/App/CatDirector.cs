@@ -111,6 +111,9 @@ namespace Window.App
             Motion.LieDownSeconds = clips[CatClip.LieDown].Meta.duration / LiePace;
             Motion.LieRiseSeconds = clips[CatClip.LieRise].Meta.duration / LieRisePace;
             Motion.LieLoopSeconds = (clips[CatClip.Lie].Frames.Count - 1) / clips[CatClip.Lie].Fps;
+            // コマの真ん中の時刻を渡す（端の時刻だと、丸めの誤差で隣のコマが出ることがある）
+            if (clips[CatClip.Lie].Meta.rise_from != null)
+                Motion.LieGates = System.Array.ConvertAll(clips[CatClip.Lie].Meta.rise_from, f => (f + 0.5f) / clips[CatClip.Lie].Fps);
             // 丸まるのは、動画に近い速さでゆっくり（約3.5秒）。起きて伸びをして立つのは、立ち終わるまで動かせないので速める（約3.5秒）
             Motion.CurlSeconds = clips[CatClip.Curl].Meta.duration / CurlPace;
             Motion.StretchSeconds = clips[CatClip.Stretch].Meta.duration / StretchPace;

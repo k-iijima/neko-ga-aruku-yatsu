@@ -22,6 +22,7 @@ namespace Window.Core
         public const float WashEvery = 12f;          // 顔を洗い終わってから、次に洗うまでの短いほう（秒）。これに 0〜8秒を足す
         public const float LieAfter = 12f;           // 座っている時間（顔を洗う間は数えない）がこれを超えたら、寝そべる（秒）
         public const float SitUpPace = 1.5f;         // 寝そべりかけ・丸まりかけで押されたとき、元の姿へ戻す速さ（元の速さの何倍か）
+        public const float SettlePace = 3f;          // しっぽを振っている途中で押されたとき、立つ絵の最初の姿勢まで動かす速さ（元の速さの何倍か）
         public const float SleepAfter = 20f;         // 寝そべっている時間がこれを超えたら、丸まって寝る（秒）
 
         /// <summary>
@@ -34,6 +35,12 @@ namespace Window.Core
         /// 寝そべる、寝そべった姿から立つのにかかる秒数と、寝そべっている絵の片道の長さ。LieDownSeconds が 0 なら、寝そべらない。
         /// </summary>
         public float LieDownSeconds, LieRiseSeconds, LieLoopSeconds;
+
+        /// <summary>
+        /// 寝そべっている絵の中で、立つ絵の最初の姿勢（しっぽを垂らして前を向く）と同じ所（秒）。押されたら、いちばん近い所まで
+        /// 素早く動かしてから立つ。空なら、その場ですぐ立つ絵に替える。
+        /// </summary>
+        public float[] LieGates = Array.Empty<float>();
 
         /// <summary>丸まって寝るまでと、起きて伸びをして立つまでにかかる秒数。CurlSeconds が 0 なら、寝ない。</summary>
         public float CurlSeconds, StretchSeconds;
@@ -103,14 +110,14 @@ namespace Window.Core
 
         /// <summary>
         /// 座っているネコを立たせる。立ち終わると、歩きの絵に戻る。座りかけの途中なら、そこまで下ろした腰を上げるだけなので、
-        /// 立つ動きを途中から始める。寝そべっていれば、その姿から立つ。寝そべりかけの途中なら、座った姿へ戻ってから立つ
+        /// 立つ動きを途中から始める。寝そべっていれば、しっぽを下ろして、その姿から立つ。寝そべりかけの途中なら、座った姿へ戻ってから立つ
         /// （寝そべる絵を逆にたどるので、絵が跳ばない）。寝ていれば、起きて伸びをしてから立つ。丸まりかけの途中なら、
         /// 寝そべった姿へ戻ってから立つ。
         /// </summary>
         public bool BeginRise()
         {
             if (_seat == Seat.None || _seat == Seat.Rising || _seat == Seat.LieRising || _seat == Seat.SittingUp
-                || _seat == Seat.Uncurling || _seat == Seat.Stretching) return false;
+                || _seat == Seat.Settling || _seat == Seat.Uncurling || _seat == Seat.Stretching) return false;
             if (_seat == Seat.Sleeping)
             {
                 _seat = Seat.Stretching;
@@ -120,6 +127,18 @@ namespace Window.Core
             if (_seat == Seat.Curling)
             {
                 _seat = Seat.Uncurling;
+                return true;
+            }
+            if (_seat == Seat.Lying && Clip == CatClip.Lie && LieGates.Length > 0)
+            {
+                _seat = Seat.Settling;
+                // 寝そべっている絵は、端まで行ったら逆向きに戻る。今の姿勢を、行きの絵の秒数に直す
+                float loop = 2f * LieLoopSeconds;
+                Time = loop > 0f ? Time % loop : 0f;
+                if (Time > LieLoopSeconds) Time = loop - Time;
+                _gate = LieGates[0];
+                foreach (float gate in LieGates)
+                    if (Math.Abs(gate - Time) < Math.Abs(_gate - Time)) _gate = gate;
                 return true;
             }
             if (_seat == Seat.Lying)
@@ -142,8 +161,9 @@ namespace Window.Core
         /// <summary>丸まって寝ている（丸まりかけ、起きて伸びをしている間は含まない）。</summary>
         public bool Asleep => _seat == Seat.Sleeping;
 
-        enum Seat { None, Down, Seated, Washing, Rising, LyingDown, Lying, SittingUp, LieRising, Curling, Sleeping, Uncurling, Stretching }
+        enum Seat { None, Down, Seated, Washing, Rising, LyingDown, Lying, Settling, SittingUp, LieRising, Curling, Sleeping, Uncurling, Stretching }
         Seat _seat;
+        float _gate;                     // 立つ前に動かしていく姿勢（寝そべっている絵の秒数）
         float _seatTime, _washIn, _sat, _lain;
         uint _fidget = 2463534242u;      // 顔を洗う間合いを決める、見た目用の乱数。遊びの乱数とは別
         float _land, _gaitHold, _turn, _still, _hiss, _callSeconds = 1f;
@@ -222,7 +242,7 @@ namespace Window.Core
                 // 寝たら、押されるまでそのまま
                 _seatTime += _seat == Seat.SittingUp || _seat == Seat.Uncurling ? -dt * SitUpPace : dt;
                 next = _seat == Seat.Down ? CatClip.SitDown : _seat == Seat.Washing ? CatClip.Wash : _seat == Seat.Rising ? CatClip.Rise
-                    : _seat == Seat.LyingDown || _seat == Seat.SittingUp ? CatClip.LieDown : _seat == Seat.Lying ? CatClip.Lie
+                    : _seat == Seat.LyingDown || _seat == Seat.SittingUp ? CatClip.LieDown : _seat == Seat.Lying || _seat == Seat.Settling ? CatClip.Lie
                     : _seat == Seat.LieRising ? CatClip.LieRise : _seat == Seat.Curling || _seat == Seat.Uncurling ? CatClip.Curl
                     : _seat == Seat.Sleeping ? CatClip.Sleep : _seat == Seat.Stretching ? CatClip.Stretch : CatClip.Sit;
                 if (_seat == Seat.Down && _seatTime >= SitDownSeconds)
@@ -282,6 +302,12 @@ namespace Window.Core
                         _seatTime = 0f;
                         next = CatClip.Curl;
                     }
+                }
+                else if (_seat == Seat.Settling && Time == _gate)
+                {
+                    _seat = Seat.LieRising;
+                    _seatTime = 0f;
+                    next = CatClip.LieRise;
                 }
                 else if (_seat == Seat.Curling && _seatTime >= CurlSeconds)
                 {
@@ -367,6 +393,9 @@ namespace Window.Core
                     break;
                 case CatClip.LieDown:
                     Time = Math.Max(0f, Math.Min(1f, _seatTime / Math.Max(0.01f, LieDownSeconds)));
+                    break;
+                case CatClip.Lie when _seat == Seat.Settling:
+                    Time = Time < _gate ? Math.Min(_gate, Time + dt * SettlePace) : Math.Max(_gate, Time - dt * SettlePace);
                     break;
                 case CatClip.LieRise:
                     Time = Math.Min(1f, _seatTime / Math.Max(0.01f, LieRiseSeconds));

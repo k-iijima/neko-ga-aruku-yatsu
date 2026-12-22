@@ -22,6 +22,8 @@ namespace Window.App
         /// ほかのコマは、いつもどおり塀の手前の面より奥に描く。
         /// </summary>
         public int front_from, front_count;
+        /// <summary>寝そべっている絵の中で、立つ絵の最初のコマと同じ姿のコマ（tools/lie_clip.py）。</summary>
+        public int[] rise_from;
     }
 
     /// <summary>ネコの動き1つぶんの連番と、その置き方。</summary>

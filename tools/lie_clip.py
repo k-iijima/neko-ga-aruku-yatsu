@@ -45,6 +45,7 @@ import numpy as np
 
 from climb_clip import key_wall, smooth, torso_size
 from frame_morph import premultiply, unpremultiply
+from pose_fit import shift_to, warp
 from sit_clip import front_paw
 from video_frames import back_height
 import clip_links
@@ -55,6 +56,8 @@ ROOT = Path(__file__).resolve().parent.parent
 ANIM = ROOT / "Assets" / "Generated" / "animation"
 BASE_MPP = 0.00065
 FPS = 24
+RISE_GATES = (0, 45, 90)  # lie で、しっぽを垂らして前を向いているコマ。ゲームでは、押されたらここまで動かしてから立つ絵に替える
+GATE_REACH = 6            # その前後の何コマで、姿勢を立つ絵の最初のコマへ寄せるか
 LIE_TO = 108              # cat_5_lietail で、寝そべっている間の最後のコマ（このあと起き上がる）
 SIT_FROM, SIT_TO = 156, 166   # 起き上がって座り終わった範囲。「座っている」絵の最初のコマにいちばん近いコマを、ここから選ぶ
 STILL = 8                 # liedown の頭に付ける、座ったまま動かないコマの数。「座っている」絵と重ねて入れ替える間に使う
@@ -234,6 +237,19 @@ def upright(wake: list, top: int, stand_area: float, heads: np.ndarray) -> list:
     return out
 
 
+def at_gates(lie: list, first: np.ndarray) -> list:
+    """RISE_GATES のコマが、立つ絵の最初のコマ（first）とぴったり重なるように、前後のコマを少しずつ変形する。
+
+    しっぽと頭が約1cm ずれていて、そのまま替えると二重に見える。0 コマ目は元から重なっている（丸まる絵ともつながるので触らない）。
+    """
+    out = list(lie)
+    for gate in RISE_GATES[1:]:
+        shift = shift_to(lie[gate], first)
+        for i in range(gate - GATE_REACH, gate + GATE_REACH + 1):
+            out[i] = warp(lie[i], shift, smooth(1.0 - abs(i - gate) / float(GATE_REACH + 1)))
+    return out
+
+
 def main() -> None:
     tail, top = load("cat_5_lietail")
     rise, top_rise = load("cat_5_lierise")
@@ -349,6 +365,7 @@ def main() -> None:
     for name in clips:
         if name not in ("lierise", "stretch"):      # 歩きの絵へつなぐ前に合わせてある
             clips[name] = tone(clips[name])
+    clips["lie"] = at_gates(clips["lie"], clips["lierise"][0])
     for name, frames in clips.items():
         boxes = [cv2.boundingRect(alpha(f).astype(np.uint8)) for f in frames]
         h, w = frames[0].shape[:2]
@@ -369,6 +386,8 @@ def main() -> None:
         fps = rate.get(name, FPS)
         meta = {"cx": centre_x - x0, "cy": floor_px + sit_meta["cy"] * seat_mpp / mpp, "fps": fps, "ground_px_per_frame": 0.0, "mpp_scale": mpp_scale,
                 "duration": len(frames) / float(fps), "floor_px": floor_px, "front_from": first, "front_count": count}
+        if name == "lie":
+            meta["rise_from"] = list(RISE_GATES)
         (out / "meta.json").write_text(json.dumps(meta), encoding="utf-8")
         print(f"{name}: {len(frames)} 枚、{meta['duration']:.2f} 秒、枠 {x1 - x0}x{y1 - y0}、塀の上端は下端から {floor_px:.0f} 画素（{floor_px * mpp * 100:.1f}cm）、"
               f"手前に描くコマ {first}〜{first + count - 1}")
