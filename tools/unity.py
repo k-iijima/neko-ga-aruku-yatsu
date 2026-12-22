@@ -70,7 +70,9 @@ def film(name: str, *rest: str) -> int:
         return code
     fps = rest[rest.index("-film") + 1].split(",")[1]
     out = ROOT / "shots" / f"{name}_film.mp4"
-    code = subprocess.run(["ffmpeg", "-y", "-loglevel", "error", "-framerate", fps, "-i", str(frames / "%04d.png"),
+    # -from を付けると、その秒より前のコマは書き出されない。連番は途中の番号から始まる
+    first = min((int(f.stem) for f in frames.glob("*.png")), default=0)
+    code = subprocess.run(["ffmpeg", "-y", "-loglevel", "error", "-framerate", fps, "-start_number", str(first), "-i", str(frames / "%04d.png"),
                            "-c:v", "libx264", "-pix_fmt", "yuv420p", "-crf", "18", str(out)]).returncode
     print("film:", out if code == 0 else "ffmpeg が失敗")
     return code

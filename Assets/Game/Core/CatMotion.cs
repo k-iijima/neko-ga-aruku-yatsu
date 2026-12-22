@@ -2,7 +2,7 @@ using System;
 
 namespace Window.Core
 {
-    public enum CatClip { Walk, Run, Air, Fall, Land, Squeeze, JumpUp, JumpDown, Turn, Idle, JumpOver, Hiss, Meow, Scramble, Slip, SitDown, Sit, Wash, Rise }
+    public enum CatClip { Walk, Run, Air, Fall, Land, Squeeze, JumpUp, JumpDown, Turn, Idle, JumpOver, Hiss, Meow, Scramble, Slip, SitDown, Sit, Wash, Rise, LieDown, Lie, LieRise }
 
     /// <summary>体の状態から、どの動きの何秒目を見せるかを決める。</summary>
     public sealed class CatMotion
@@ -20,12 +20,19 @@ namespace Window.Core
         public const float SitAfter = 5f;            // 止まってから、座り始めるまで（秒）
         public const float WashFirst = 6f;           // 座ってから、最初に顔を洗うまで（秒）
         public const float WashEvery = 12f;          // 顔を洗い終わってから、次に洗うまでの短いほう（秒）。これに 0〜8秒を足す
+        public const float LieAfter = 12f;           // 座っている時間（顔を洗う間は数えない）がこれを超えたら、寝そべる（秒）
+        public const float SitUpPace = 1.5f;         // 寝そべりかけで押されたとき、座った姿へ戻す速さ（寝そべる速さの何倍か）
 
         /// <summary>
         /// 止まっている間の仕草にかかる秒数（座る、立つ、顔を洗う）と、座っている絵の片道の長さ。絵から決まるので、絵を読んだ側が
         /// 入れる。SitDownSeconds が 0 なら、座らない（絵がないとき、テスト）。
         /// </summary>
         public float SitDownSeconds, RiseSeconds, WashSeconds, SitLoopSeconds;
+
+        /// <summary>
+        /// 寝そべる、寝そべった姿から立つのにかかる秒数と、寝そべっている絵の片道の長さ。LieDownSeconds が 0 なら、寝そべらない。
+        /// </summary>
+        public float LieDownSeconds, LieRiseSeconds, LieLoopSeconds;
 
         /// <summary>
         /// 歩きと走りの絵を、等倍で回したときに体が進む速さ（m/s）。絵の中で、着いている足が後ろへ動く速さから決まる。
@@ -39,7 +46,7 @@ namespace Window.Core
         /// ほかの動きから歩きに戻るとき、歩きの1周のどこから始めるか（0〜1。動きごと）。その動きの最後の姿勢に、
         /// いちばん近い歩きの姿勢から続ける。決まった所から始めると、脚の位置が合わずに絵が跳ぶ。
         /// </summary>
-        public readonly float[] WalkEntry = new float[19];
+        public readonly float[] WalkEntry = new float[22];
         /// <summary>歩きの1周の中の、今の位置（0〜1）。</summary>
         public float WalkPhase => WalkLoopSeconds > 0f ? Time / WalkLoopSeconds % 1f : 0f;
         /// <summary>向いている向き。右が 1、左が -1。止まっている間は、最後に動いた向きのまま。</summary>
@@ -92,20 +99,32 @@ namespace Window.Core
 
         /// <summary>
         /// 座っているネコを立たせる。立ち終わると、歩きの絵に戻る。座りかけの途中なら、そこまで下ろした腰を上げるだけなので、
-        /// 立つ動きを途中から始める。
+        /// 立つ動きを途中から始める。寝そべっていれば、その姿から立つ。寝そべりかけの途中なら、座った姿へ戻ってから立つ
+        /// （寝そべる絵を逆にたどるので、絵が跳ばない）。
         /// </summary>
         public bool BeginRise()
         {
-            if (_seat == Seat.None || _seat == Seat.Rising) return false;
+            if (_seat == Seat.None || _seat == Seat.Rising || _seat == Seat.LieRising || _seat == Seat.SittingUp) return false;
+            if (_seat == Seat.Lying)
+            {
+                _seat = Seat.LieRising;
+                _seatTime = 0f;
+                return true;
+            }
+            if (_seat == Seat.LyingDown)
+            {
+                _seat = Seat.SittingUp;
+                return true;
+            }
             float down = _seat == Seat.Down && SitDownSeconds > 0f ? Math.Min(1f, _seatTime / SitDownSeconds) : 1f;
             _seat = Seat.Rising;
             _seatTime = RiseSeconds * (1f - down);
             return true;
         }
 
-        enum Seat { None, Down, Seated, Washing, Rising }
+        enum Seat { None, Down, Seated, Washing, Rising, LyingDown, Lying, SittingUp, LieRising }
         Seat _seat;
-        float _seatTime, _washIn;
+        float _seatTime, _washIn, _sat;
         uint _fidget = 2463534242u;      // 顔を洗う間合いを決める、見た目用の乱数。遊びの乱数とは別
         float _land, _gaitHold, _turn, _still, _hiss, _callSeconds = 1f;
         bool _jumped;
@@ -178,20 +197,32 @@ namespace Window.Core
             {
                 // 座る → 座っている（ときどき顔を洗う）→ 立つ。顔を洗うのは、座っている絵が最初の姿勢に戻った時に始める
                 // （顔を洗う絵は、その姿勢から始まる）
-                _seatTime += dt;
-                next = _seat == Seat.Down ? CatClip.SitDown : _seat == Seat.Washing ? CatClip.Wash : _seat == Seat.Rising ? CatClip.Rise : CatClip.Sit;
+                // しばらく座っていると、寝そべる（寝そべる絵も、座っている絵の最初の姿勢から始まる）。寝そべったら、押されるまで
+                // そのまま（しっぽを揺らす）
+                _seatTime += _seat == Seat.SittingUp ? -dt * SitUpPace : dt;
+                next = _seat == Seat.Down ? CatClip.SitDown : _seat == Seat.Washing ? CatClip.Wash : _seat == Seat.Rising ? CatClip.Rise
+                    : _seat == Seat.LyingDown || _seat == Seat.SittingUp ? CatClip.LieDown : _seat == Seat.Lying ? CatClip.Lie
+                    : _seat == Seat.LieRising ? CatClip.LieRise : CatClip.Sit;
                 if (_seat == Seat.Down && _seatTime >= SitDownSeconds)
                 {
                     _seat = Seat.Seated;
                     _washIn = WashFirst;
+                    _sat = 0f;
                     next = CatClip.Sit;
                 }
                 else if (_seat == Seat.Seated)
                 {
                     _washIn -= dt;
+                    _sat += dt;
                     float loop = 2f * SitLoopSeconds;
                     bool atStart = Clip != CatClip.Sit || loop <= 0f || Time % loop < dt * 1.5f;
-                    if (_washIn <= 0f && WashSeconds > 0f && atStart)
+                    if (_sat >= LieAfter && LieDownSeconds > 0f && atStart)
+                    {
+                        _seat = Seat.LyingDown;
+                        _seatTime = 0f;
+                        next = CatClip.LieDown;
+                    }
+                    else if (_washIn <= 0f && WashSeconds > 0f && atStart)
                     {
                         _seat = Seat.Washing;
                         _seatTime = 0f;
@@ -207,10 +238,21 @@ namespace Window.Core
                     _washIn = WashEvery + (_fidget >> 8) / 16777216f * 8f;
                     next = CatClip.Sit;
                 }
-                else if (_seat == Seat.Rising && _seatTime >= RiseSeconds)
+                else if ((_seat == Seat.Rising && _seatTime >= RiseSeconds) || (_seat == Seat.LieRising && _seatTime >= LieRiseSeconds))
                 {
                     _seat = Seat.None;
                     next = CatClip.Walk;
+                }
+                else if (_seat == Seat.LyingDown && _seatTime >= LieDownSeconds)
+                {
+                    _seat = Seat.Lying;
+                    next = CatClip.Lie;
+                }
+                else if (_seat == Seat.SittingUp && _seatTime <= 0f)
+                {
+                    _seat = Seat.Rising;
+                    _seatTime = 0f;
+                    next = CatClip.Rise;
                 }
             }
             else
@@ -242,7 +284,8 @@ namespace Window.Core
             if (next != Clip)
             {
                 if ((next == CatClip.Run || next == CatClip.Walk) && (Clip == CatClip.Run || Clip == CatClip.Walk)) _gaitHold = GaitHold;
-                Time = next == CatClip.Walk ? WalkEntry[(int)Clip] * WalkLoopSeconds : 0f;
+                // 寝そべっている絵は、寝そべる動きの終わりの姿勢（絵の最後のコマ）から、逆向きに始める
+                Time = next == CatClip.Walk ? WalkEntry[(int)Clip] * WalkLoopSeconds : next == CatClip.Lie ? LieLoopSeconds : 0f;
                 Clip = next;
             }
             switch (Clip)
@@ -275,6 +318,12 @@ namespace Window.Core
                     break;
                 case CatClip.Rise:
                     Time = Math.Min(1f, _seatTime / Math.Max(0.01f, RiseSeconds));
+                    break;
+                case CatClip.LieDown:
+                    Time = Math.Max(0f, Math.Min(1f, _seatTime / Math.Max(0.01f, LieDownSeconds)));
+                    break;
+                case CatClip.LieRise:
+                    Time = Math.Min(1f, _seatTime / Math.Max(0.01f, LieRiseSeconds));
                     break;
                 case CatClip.Walk:
                     Time += moved / WalkNaturalSpeed;

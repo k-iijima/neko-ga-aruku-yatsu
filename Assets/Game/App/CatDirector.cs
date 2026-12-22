@@ -15,7 +15,11 @@ namespace Window.App
         public const float Step = 1f / 120f;          // 物理を進める刻み（秒）
         const float ShadowLift = 1.5f;
         const float FootSink = 0.012f, FootBack = 0.05f;
-        const float SitPace = 1.2f, RisePace = 1.15f;
+        const float SitPace = 1.2f, RisePace = 1.15f, LiePace = 1.4f, LieRisePace = 1.3f;
+        // しっぽを垂らした絵を描く奥行き。塀の線より、これだけ手前（m）。塀の手前の面の粒は、線の 3〜15cm 手前に散らばっている
+        const float FrontGap = 0.22f;
+        const float SeatDissolve = 0.24f;             // 座った姿と寝そべる絵を入れ替える秒数。しっぽの置き方が違うので、ゆっくり重ねる
+        const float TailDissolve = 0.1f;              // 寝そべった姿から立つとき。揺れているしっぽの位置が、立つ絵の最初と違う
         const float PhaseSlack = 0.06f;               // 歩きの姿勢が、動きの最初の姿勢に「合っている」とみなす幅（1周を 1 として）
         const float Dissolve = 0.08f;                 // 動きを切り替えるとき、前の絵と重ねる秒数
 
@@ -70,7 +74,8 @@ namespace Window.App
         int _stuckSide = 1;
         Texture2D _stop;
         const float StuckAfter = 0.4f;               // 押しても進めないまま、この秒数たったら「行けない」とみなす
-        bool _fadeStays;
+        bool _fadeStays, _shownFront, _fadeFront;
+        float _fadeSeconds = Dissolve;
 
         public CatDirector(TerrainGrid terrain, LaneData lane, CatClips clips, Settings settings)
         {
@@ -102,6 +107,10 @@ namespace Window.App
             Motion.RiseSeconds = clips[CatClip.Rise].Meta.duration / RisePace;
             Motion.WashSeconds = clips[CatClip.Wash].Meta.duration;
             Motion.SitLoopSeconds = (clips[CatClip.Sit].Frames.Count - 1) / clips[CatClip.Sit].Fps;
+            // 寝そべる動きは、起き上がる動画を逆に回した物。実物が座った姿から寝そべるのは 1.5〜2秒
+            Motion.LieDownSeconds = clips[CatClip.LieDown].Meta.duration / LiePace;
+            Motion.LieRiseSeconds = clips[CatClip.LieRise].Meta.duration / LieRisePace;
+            Motion.LieLoopSeconds = (clips[CatClip.Lie].Frames.Count - 1) / clips[CatClip.Lie].Fps;
         }
 
         /// <summary>
@@ -280,13 +289,15 @@ namespace Window.App
             bool path = Motion.Clip == CatClip.JumpUp || Motion.Clip == CatClip.JumpDown || Motion.Clip == CatClip.JumpOver
                 || Motion.Clip == CatClip.Scramble || Motion.Clip == CatClip.Slip;
             bool once = Motion.Clip == CatClip.Air || Motion.Clip == CatClip.Land || Motion.Clip == CatClip.Turn || Motion.Clip == CatClip.Hiss || Motion.Clip == CatClip.Meow || path
-                || Motion.Clip == CatClip.SitDown || Motion.Clip == CatClip.Wash || Motion.Clip == CatClip.Rise;
+                || Motion.Clip == CatClip.SitDown || Motion.Clip == CatClip.Wash || Motion.Clip == CatClip.Rise
+                || Motion.Clip == CatClip.LieDown || Motion.Clip == CatClip.LieRise;
             float cm = clip.Mpp(_s.Mpp);
             int n = clip.Frames.Count;
             int frame = once ? Mathf.Min(n - 1, Mathf.RoundToInt(Motion.Time * (n - 1))) : Mathf.FloorToInt(Motion.Time * clip.Fps) % n;
-            if (Motion.Clip == CatClip.Sit && n > 1)
+            if ((Motion.Clip == CatClip.Sit || Motion.Clip == CatClip.Lie) && n > 1)
             {
-                // 座っている絵は、端まで行ったら逆向きに戻す（まわりを見る小さな動きなので、逆に回しても不自然でない）
+                // 座っている絵と寝そべっている絵は、端まで行ったら逆向きに戻す（まわりを見る、しっぽを揺らすといった小さな動き
+                // なので、逆に回しても不自然でない）
                 int k = Mathf.FloorToInt(Motion.Time * clip.Fps) % (2 * n - 2);
                 frame = k < n ? k : 2 * n - 2 - k;
             }
@@ -363,13 +374,38 @@ namespace Window.App
             float lit = _lane.LightAt(Body.X);
             var size = new Vector2(mirror ? -w : w, h);
             var foot = new Vector2(left + w * 0.5f, bottom);
+            // 垂らしたしっぽが塀の上端より下に写っているコマは、塀より手前に描く（奥に描くと、しっぽが塀に隠れる）
+            bool front = frame >= clip.Meta.front_from && frame < clip.Meta.front_from + clip.Meta.front_count;
+            // 板を、塀の手前の面より奥（ふだん）か、手前（front）に立てる。手前に立てるときは、奥に立てたときと画面の同じ所に
+            // 同じ大きさで写るように、目の位置を中心に縮めて寄せる。こうすると、奥と手前を入れ替えても絵が動かない
+            SplatSprite Board(Texture2D texture, Vector2 at, Vector2 boardSize, float alpha, float back, bool near)
+            {
+                var tint = new Color(lit, lit, lit, alpha);
+                var position = new Vector3(at.x, at.y - FootSink, lineZ + FootBack + back);
+                if (!near) return new SplatSprite { Texture = texture, Tint = tint, Size = boardSize, Position = position };
+                Vector3 eye = CameraPosition;
+                float z = lineZ - FrontGap + back, k = (z - eye.z) / (position.z - eye.z);
+                Vector3 Pull(Vector3 p) => eye + (p - eye) * k;
+                var corner = Pull(position - new Vector3(boardSize.x * 0.5f, 0f, 0f));
+                return new SplatSprite
+                {
+                    Texture = texture, Tint = tint, Flat = true, Origin = corner, Position = new Vector3(0f, 0f, z),
+                    U = Pull(position + new Vector3(boardSize.x * 0.5f, 0f, 0f)) - corner,
+                    V = Pull(position + new Vector3(-boardSize.x * 0.5f, boardSize.y, 0f)) - corner,
+                };
+            }
             if ((Motion.Clip != _shown || size.x * _shownSize.x < 0f) && _shownTex != null)
             {
                 _fadeTex = _shownTex;
                 _fadeOffset = _shownOffset;
                 _fadeSize = _shownSize;
                 _fadeAt = _shownAt;
+                _fadeFront = _shownFront;
                 _fadeStart = Time;
+                bool Sitting(CatClip c) => c == CatClip.Sit || c == CatClip.Rise || c == CatClip.Wash;
+                // 寝そべる絵の頭は、座ったまま動かないコマなので、ゆっくり重ねられる。立つ絵はすぐ動き出すので、短く重ねる
+                _fadeSeconds = Motion.Clip == CatClip.LieDown ? SeatDissolve
+                    : Motion.Clip == CatClip.LieRise || (_shown == CatClip.LieDown && Sitting(Motion.Clip)) ? TailDissolve : Dissolve;
                 // 足が着いたまま切り替わるときは、前の絵をその場に残す（着いた足は動かない）。跳ぶ・落ちるへの切り替えは、
                 // 体ごと動くので、前の絵も体に付いていかせる。段を使う動き（降りる、跳び乗るなど）は、歩きながら始まり、
                 // 歩きながら終わる。前の絵をその場に残すと、進んだ分だけ二重に見えるので、これも体に付いていかせる
@@ -384,27 +420,22 @@ namespace Window.App
                 // 違いが二重に見えるので、重ねずに入れ替える
                 bool Standing(CatClip c) => c == CatClip.Walk || c == CatClip.Idle;
                 if (Standing(_shown) && Standing(Motion.Clip) && size.x * _shownSize.x > 0f) _fadeStart = -1f;
+                // 寝そべる絵の最後のコマと、寝そべっている絵の始めのコマは、同じ絵
+                if (_shown == CatClip.LieDown && Motion.Clip == CatClip.Lie) _fadeStart = -1f;
             }
             _shown = Motion.Clip;
+            _shownFront = front;
             _shownTex = tex;
             _shownOffset = foot - new Vector2(Body.X, Body.Y);
             _shownSize = size;
             _shownAt = foot;
-            float fade = _fadeStart >= 0f ? (Time - _fadeStart) / Dissolve : 1f;
+            float fade = _fadeStart >= 0f ? (Time - _fadeStart) / _fadeSeconds : 1f;
             if (fade < 1f)
             {
                 Vector2 at = _fadeStays ? _fadeAt : new Vector2(Body.X, Body.Y) + _fadeOffset;
-                sprites.Add(new SplatSprite
-                {
-                    Texture = _fadeTex, Tint = new Color(lit, lit, lit, Mathf.Clamp01(2f - 2f * fade)), Size = _fadeSize,
-                    Position = new Vector3(at.x, at.y - FootSink, lineZ + FootBack + 0.001f),
-                });
+                sprites.Add(Board(_fadeTex, at, _fadeSize, Mathf.Clamp01(2f - 2f * fade), 0.001f, _fadeFront));
             }
-            sprites.Add(new SplatSprite
-            {
-                Texture = tex, Tint = new Color(lit, lit, lit, Mathf.Clamp01(2f * fade)), Size = size,
-                Position = new Vector3(foot.x, foot.y - FootSink, lineZ + FootBack),
-            });
+            sprites.Add(Board(tex, foot, size, Mathf.Clamp01(2f * fade), 0f, front));
             if (_stuckShown > 0.01f)
             {
                 // 「これ以上行けない」印。鼻先の少し先、頭の高さに、ネコより手前に出す。景色を隠さない大きさと濃さにする

@@ -41,6 +41,7 @@ namespace Window.EditorTools
     ///   -moves "0:1,6:0,8:-1"    -phys で、その秒から進む向きを変える（右 1、左 -1、止まる 0）。なければ右へ歩き続ける
     ///   -visitor "フォルダ,屋根x,着地x,きっかけx"   -phys で、奥の屋根から別のネコを跳び乗らせる（試作）
     ///   -hiss 3                  -phys で、その秒に声を出させる
+    ///   -from 28                 -phys で、その秒までは進めるだけで、絵を書き出さない（長く止まった後の仕草を撮るとき）
     ///   -wires 1                 -phys で、描き足す電線を描く
     ///   -grain 0.5               -phys で、塀の肌の模様を重ねる（値は強さ）
     ///   -follow 0.4              写す範囲を、ネコの上下に合わせてずらす。値は、ネコの体の中心を置く画面の高さ（下から 0〜1）。
@@ -383,6 +384,7 @@ namespace Window.EditorTools
             var jumps = new List<float>();
             if (Arg("-jumps") != null) foreach (string j in Arg("-jumps").Split(',')) jumps.Add(Num(j));
             int stuck = 0;
+            float saveFrom = Num(Arg("-from") ?? "0");
             var sprites = new List<SplatSprite>();
             for (int i = 0; i < frames; i++)
             {
@@ -432,7 +434,7 @@ namespace Window.EditorTools
                             Position = new Vector3(e.x, e.y, e.z), Size = new Vector2(0.1f, 0.1f) });
                     sprites.Sort((p, q) => q.Position.z.CompareTo(p.Position.z));
                 }
-                Save(cloud, material, spriteMaterial, view, sprites, 1920, 1080, $"shots/{name}_film/{i:0000}.png", false);
+                if (i / fps >= saveFrom) Save(cloud, material, spriteMaterial, view, sprites, 1920, 1080, $"shots/{name}_film/{i:0000}.png", false);
             }
             Debug.Log($"[Shot] 動きの移り変わり:{log}");
             Debug.Log($"[Shot] shots/{name}_film/ {frames} コマ");

@@ -1327,5 +1327,126 @@ namespace Window.Tests
             Assert.AreEqual(CatClip.Idle, m.Clip);
             Assert.IsFalse(m.Seated);
         }
+
+        static CatMotion LyingMotion()
+        {
+            var m = SittingMotion();
+            m.LieDownSeconds = 2f;
+            m.LieRiseSeconds = 1.2f;
+            m.LieLoopSeconds = 4.5f;
+            return m;
+        }
+
+        /// <summary>止まったまま、その動きの絵になるまで進める。なったら true。</summary>
+        static bool Until(TerrainGrid t, CatBody b, CatMotion m, CatClip clip, float limit = 60f)
+        {
+            for (float s = 0f; s < limit && m.Clip != clip; s += Dt)
+            {
+                b.Step(t, Dt, 0f, 0f);
+                m.Advance(b, Dt);
+            }
+            return m.Clip == clip;
+        }
+
+        [Test]
+        public void SeatedLongEnoughLiesDownAndStaysLying()
+        {
+            var t = Ground(x => 1f);
+            var b = new CatBody(t, 3f, 2f);
+            var m = LyingMotion();
+            float seatedAt = -1f, downAt = -1f, lyingAt = -1f, lyingTime = -1f;
+            for (float s = 0f; s < 60f; s += Dt)
+            {
+                b.Step(t, Dt, 0f, 0f);
+                m.Advance(b, Dt);
+                if (m.Clip == CatClip.Sit && seatedAt < 0f) seatedAt = s;
+                if (m.Clip == CatClip.LieDown && downAt < 0f) downAt = s;
+                if (m.Clip == CatClip.Lie && lyingAt < 0f)
+                {
+                    lyingAt = s;
+                    lyingTime = m.Time;
+                }
+                if (lyingAt >= 0f) Assert.AreEqual(CatClip.Lie, m.Clip);       // 寝そべったら、押されるまでそのまま
+            }
+            Assert.Greater(seatedAt, 0f);
+            Assert.Greater(downAt, seatedAt + CatMotion.LieAfter - 0.1f);
+            Assert.Less(downAt, seatedAt + CatMotion.LieAfter + 4f + 6.1f);      // 顔を洗う間（4秒）は数えず、座っている絵が最初の姿勢に戻るのを待つ
+            Assert.AreEqual(downAt + 2f, lyingAt, 0.1f);
+            Assert.AreEqual(4.5f, lyingTime, 0.05f);                             // 寝そべっている絵は、最後のコマから逆向きに始める
+            Assert.IsTrue(m.Seated);
+            Assert.AreEqual(3f, b.X, 1e-3f);
+        }
+
+        [Test]
+        public void LyingCatStandsUpStraightFromLying()
+        {
+            var t = Ground(x => 1f);
+            var b = new CatBody(t, 3f, 2f);
+            var m = LyingMotion();
+            Assert.IsTrue(Until(t, b, m, CatClip.Lie));
+            Assert.IsFalse(CatPilot.Jump(b, m, 1, 0.5f));          // 寝そべったままでは跳べない
+            Assert.IsTrue(m.BeginRise());
+            Assert.IsFalse(m.BeginRise());
+            float rose = 0f;
+            for (float s = 0f; s < 4f && m.Seated; s += Dt)
+            {
+                b.Step(t, Dt, 0f, 0f);
+                m.Advance(b, Dt);
+                if (m.Seated) Assert.AreEqual(CatClip.LieRise, m.Clip);
+                rose = s;
+            }
+            Assert.AreEqual(1.2f, rose, 0.1f);
+            Assert.AreEqual(CatClip.Walk, m.Clip);
+            Assert.IsTrue(CatPilot.Jump(b, m, 1, 0.5f));
+        }
+
+        [Test]
+        public void PressedWhileLyingDownSitsBackUpThenStands()
+        {
+            var t = Ground(x => 1f);
+            var b = new CatBody(t, 3f, 2f);
+            var m = LyingMotion();
+            Assert.IsTrue(Until(t, b, m, CatClip.LieDown));
+            for (float s = 0f; s < 1f; s += Dt)
+            {
+                b.Step(t, Dt, 0f, 0f);
+                m.Advance(b, Dt);
+            }
+            Assert.AreEqual(0.5f, m.Time, 0.02f);
+            Assert.IsTrue(m.BeginRise());
+            // 寝そべる絵を逆にたどって座った姿へ戻り（半分まで寝そべっていたので 1秒 ÷ 1.5）、そこから立つ（1秒）
+            float back = 0f, rose = 0f, last = m.Time;
+            for (float s = 0f; s < 5f && m.Seated; s += Dt)
+            {
+                b.Step(t, Dt, 0f, 0f);
+                m.Advance(b, Dt);
+                if (m.Clip == CatClip.LieDown)
+                {
+                    Assert.LessOrEqual(m.Time, last);
+                    last = m.Time;
+                    back = s;
+                }
+                else if (m.Seated) Assert.AreEqual(CatClip.Rise, m.Clip);
+                rose = s;
+            }
+            Assert.AreEqual(1f / CatMotion.SitUpPace, back, 0.1f);
+            Assert.AreEqual(1f / CatMotion.SitUpPace + 1f, rose, 0.15f);
+            Assert.AreEqual(CatClip.Walk, m.Clip);
+        }
+
+        [Test]
+        public void WithoutLyingClipsTheCatStaysSeated()
+        {
+            var t = Ground(x => 1f);
+            var b = new CatBody(t, 3f, 2f);
+            var m = SittingMotion();
+            for (float s = 0f; s < 60f; s += Dt)
+            {
+                b.Step(t, Dt, 0f, 0f);
+                m.Advance(b, Dt);
+                Assert.AreNotEqual(CatClip.LieDown, m.Clip);
+            }
+            Assert.IsTrue(m.Clip == CatClip.Sit || m.Clip == CatClip.Wash);
+        }
     }
 }

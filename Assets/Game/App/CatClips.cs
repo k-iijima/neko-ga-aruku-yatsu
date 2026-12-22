@@ -17,6 +17,11 @@ namespace Window.App
         /// （絵の左下からの画素。x, y の順に6つ）と、その3つを混ぜる割合（3つ）。
         /// </summary>
         public float[] anchor_px, anchor_w;
+        /// <summary>
+        /// 塀の手前に描くコマ（front_from から front_count 枚。tools/lie_clip.py）。垂らしたしっぽが、塀の上端より下に写っている。
+        /// ほかのコマは、いつもどおり塀の手前の面より奥に描く。
+        /// </summary>
+        public int front_from, front_count;
     }
 
     /// <summary>ネコの動き1つぶんの連番と、その置き方。</summary>
@@ -65,6 +70,7 @@ namespace Window.App
             (CatClip.Turn, "turn"), (CatClip.Idle, "idle"), (CatClip.JumpOver, "jumpover"), (CatClip.Hiss, "hiss"), (CatClip.Meow, "meow"),
             (CatClip.SitDown, "sitdown"), (CatClip.Sit, "sit"), (CatClip.Wash, "wash"), (CatClip.Rise, "rise"),
             (CatClip.Scramble, "scramble"), (CatClip.Slip, "slip"),
+            (CatClip.LieDown, "liedown"), (CatClip.Lie, "lie"), (CatClip.LieRise, "lierise"),
         };
 
         readonly Dictionary<CatClip, CatClipData> _clips = new Dictionary<CatClip, CatClipData>();
