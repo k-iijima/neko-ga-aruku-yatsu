@@ -1231,5 +1231,101 @@ namespace Window.Tests
             Assert.AreEqual(0.5f, b.Y, 0.03f);
             Assert.Greater(b.X - CatBody.Width * 0.5f, 5f - 1e-3f);
         }
+        static CatMotion SittingMotion() => new CatMotion { SitDownSeconds = 1.5f, RiseSeconds = 1f, WashSeconds = 4f, SitLoopSeconds = 3f };
+
+        [Test]
+        public void StandingStillLongEnoughSitsDownAndWashesItsFace()
+        {
+            var t = Ground(x => 1f);
+            var b = new CatBody(t, 3f, 2f);
+            var m = SittingMotion();
+            float satDownAt = -1f, seatedAt = -1f, washedAt = -1f, backAt = -1f;
+            for (float s = 0f; s < 40f; s += Dt)
+            {
+                b.Step(t, Dt, 0f, 0f);
+                m.Advance(b, Dt);
+                if (m.Clip == CatClip.SitDown && satDownAt < 0f) satDownAt = s;
+                if (m.Clip == CatClip.Sit && seatedAt < 0f) seatedAt = s;
+                if (m.Clip == CatClip.Wash && washedAt < 0f) washedAt = s;
+                if (m.Clip == CatClip.Sit && washedAt >= 0f && backAt < 0f) backAt = s;
+            }
+            Assert.AreEqual(CatMotion.IdleAfter + CatMotion.SitAfter, satDownAt, 0.2f);
+            Assert.AreEqual(satDownAt + 1.5f, seatedAt, 0.1f);
+            Assert.Greater(washedAt, seatedAt + CatMotion.WashFirst - 0.1f);
+            Assert.Less(washedAt, seatedAt + CatMotion.WashFirst + 6.1f);       // 座っている絵が最初の姿勢に戻るのを待つ（最長で1往復）
+            Assert.AreEqual(washedAt + 4f, backAt, 0.1f);
+            Assert.IsTrue(m.Seated);
+            Assert.AreEqual(3f, b.X, 1e-3f);
+        }
+
+        [Test]
+        public void SeatedCatStandsUpBeforeItMoves()
+        {
+            var t = Ground(x => 1f);
+            var b = new CatBody(t, 3f, 2f);
+            var m = SittingMotion();
+            for (float s = 0f; s < 10f; s += Dt)
+            {
+                b.Step(t, Dt, 0f, 0f);
+                m.Advance(b, Dt);
+            }
+            Assert.AreEqual(CatClip.Sit, m.Clip);
+            Assert.IsFalse(CatPilot.Jump(b, m, 1, 0.5f));          // 座ったままでは跳べない
+            Assert.IsTrue(b.Grounded);
+            Assert.IsTrue(m.BeginRise());
+            float rose = 0f;
+            for (float s = 0f; s < 3f && m.Seated; s += Dt)
+            {
+                b.Step(t, Dt, 0f, 0f);
+                m.Advance(b, Dt);
+                if (m.Seated) Assert.AreEqual(CatClip.Rise, m.Clip);
+                rose = s;
+            }
+            Assert.AreEqual(1f, rose, 0.1f);
+            Assert.AreEqual(CatClip.Walk, m.Clip);
+            Assert.IsTrue(CatPilot.Jump(b, m, 1, 0.5f));
+        }
+
+        [Test]
+        public void RisingPartWayThroughSittingDownTakesLessTime()
+        {
+            var t = Ground(x => 1f);
+            var b = new CatBody(t, 3f, 2f);
+            var m = SittingMotion();
+            for (float s = 0f; s < 40f && m.Clip != CatClip.SitDown; s += Dt)
+            {
+                b.Step(t, Dt, 0f, 0f);
+                m.Advance(b, Dt);
+            }
+            for (float s = 0f; s < 0.5f; s += Dt)
+            {
+                b.Step(t, Dt, 0f, 0f);
+                m.Advance(b, Dt);
+            }
+            Assert.IsTrue(m.BeginRise());
+            float rose = 0f;
+            for (float s = 0f; s < 3f && m.Seated; s += Dt)
+            {
+                b.Step(t, Dt, 0f, 0f);
+                m.Advance(b, Dt);
+                rose = s;
+            }
+            Assert.AreEqual(1f / 3f, rose, 0.1f);       // 3分の1まで腰を下ろしていたので、立つ動きも3分の1だけ
+        }
+
+        [Test]
+        public void WithoutSittingClipsTheCatStaysStanding()
+        {
+            var t = Ground(x => 1f);
+            var b = new CatBody(t, 3f, 2f);
+            var m = new CatMotion();
+            for (float s = 0f; s < 30f; s += Dt)
+            {
+                b.Step(t, Dt, 0f, 0f);
+                m.Advance(b, Dt);
+            }
+            Assert.AreEqual(CatClip.Idle, m.Clip);
+            Assert.IsFalse(m.Seated);
+        }
     }
 }

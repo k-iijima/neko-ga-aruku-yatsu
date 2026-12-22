@@ -15,6 +15,7 @@ namespace Window.App
         public const float Step = 1f / 120f;          // 物理を進める刻み（秒）
         const float ShadowLift = 1.5f;
         const float FootSink = 0.012f, FootBack = 0.05f;
+        const float SitPace = 1.2f, RisePace = 1.15f;
         const float PhaseSlack = 0.06f;               // 歩きの姿勢が、動きの最初の姿勢に「合っている」とみなす幅（1周を 1 として）
         const float Dissolve = 0.08f;                 // 動きを切り替えるとき、前の絵と重ねる秒数
 
@@ -96,6 +97,11 @@ namespace Window.App
                 WalkLoopSeconds = clips[CatClip.Walk].Frames.Count / clips[CatClip.Walk].Fps,
             };
             foreach (var (clip, _) in CatClips.Names) Motion.WalkEntry[(int)clip] = clips[clip].Meta.exit_phase;
+            // 止まっている間の仕草。座るのと立つのは、動画より少し速く回す（実物は、座るのに 1〜1.5秒、立つのに約1秒）
+            Motion.SitDownSeconds = clips[CatClip.SitDown].Meta.duration / SitPace;
+            Motion.RiseSeconds = clips[CatClip.Rise].Meta.duration / RisePace;
+            Motion.WashSeconds = clips[CatClip.Wash].Meta.duration;
+            Motion.SitLoopSeconds = (clips[CatClip.Sit].Frames.Count - 1) / clips[CatClip.Sit].Fps;
         }
 
         /// <summary>
@@ -120,7 +126,16 @@ namespace Window.App
         public int AtEnd => _s.MaxX <= _s.MinX ? 0 : Body.X >= _s.MaxX ? 1 : Body.X <= _s.MinX ? -1 : 0;
 
         /// <summary>人の入力で跳ぶ。跳べたら true。決まりは CatPilot.Jump。</summary>
-        public bool Jump() => CatPilot.Jump(Body, Motion, Move, _s.Speed, _terrain, _over);
+        public bool Jump()
+        {
+            // 座っているときは、まず立つ（跳ぶのは、立ってからもう一度押したとき）
+            if (Motion.Seated)
+            {
+                Motion.BeginRise();
+                return false;
+            }
+            return CatPilot.Jump(Body, Motion, Move, _s.Speed, _terrain, _over);
+        }
 
         /// <summary>
         /// 押している向きへ進めずに止まっているなら、その向き（右 1、左 -1）。そうでなければ 0。
@@ -138,9 +153,16 @@ namespace Window.App
                 int side = Move;
                 if (_s.MaxX > _s.MinX && ((side > 0 && Body.X >= _s.MaxX) || (side < 0 && Body.X <= _s.MinX))) side = 0;
                 bool acting = side != 0;
+                // 座っている間に、進む向きや声を押されたら、まず立つ。立ち終わるまでは進まない
+                if (Motion.Seated)
+                {
+                    if (Move != 0 || _wantHiss) Motion.BeginRise();
+                    side = 0;
+                    acting = false;
+                }
                 // 向きを変えるときは、その場で振り向いてから歩き出す。歩いている途中なら、足がそろう所まで歩いてから振り向く。
                 // 空中と、跳び乗る・降りるの最中は、向きを変えない
-                if (_wantHiss && !Motion.Calling)
+                if (_wantHiss && !Motion.Calling && !Motion.Seated)
                 {
                     bool can = Body.Grounded && Body.Maneuver == CatManeuver.None && !Motion.Turning
                         && (Motion.Clip == CatClip.Walk || Motion.Clip == CatClip.Idle);
@@ -195,7 +217,7 @@ namespace Window.App
                 CameraSpeed = Mathf.Abs(_cameraX - before) / Step;
 
                 // 押しているのに進めない時間を数える。姿勢が合うのを待つ一瞬の足止めは、短いので印を出さない
-                bool pushing = Move != 0 && Move == Motion.Facing && !Motion.Turning && !Motion.Calling && Body.Grounded
+                bool pushing = Move != 0 && Move == Motion.Facing && !Motion.Turning && !Motion.Calling && !Motion.Seated && Body.Grounded
                     && Body.Maneuver == CatManeuver.None && Mathf.Abs(Body.Vx) < 0.02f;
                 _stuck = pushing ? _stuck + Step : 0f;
                 // 印は、ふわっと出して、ふわっと消す（点滅させない）
@@ -257,10 +279,17 @@ namespace Window.App
             var clip = _clips[Motion.Clip];
             bool path = Motion.Clip == CatClip.JumpUp || Motion.Clip == CatClip.JumpDown || Motion.Clip == CatClip.JumpOver
                 || Motion.Clip == CatClip.Scramble || Motion.Clip == CatClip.Slip;
-            bool once = Motion.Clip == CatClip.Air || Motion.Clip == CatClip.Land || Motion.Clip == CatClip.Turn || Motion.Clip == CatClip.Hiss || Motion.Clip == CatClip.Meow || path;
+            bool once = Motion.Clip == CatClip.Air || Motion.Clip == CatClip.Land || Motion.Clip == CatClip.Turn || Motion.Clip == CatClip.Hiss || Motion.Clip == CatClip.Meow || path
+                || Motion.Clip == CatClip.SitDown || Motion.Clip == CatClip.Wash || Motion.Clip == CatClip.Rise;
             float cm = clip.Mpp(_s.Mpp);
             int n = clip.Frames.Count;
             int frame = once ? Mathf.Min(n - 1, Mathf.RoundToInt(Motion.Time * (n - 1))) : Mathf.FloorToInt(Motion.Time * clip.Fps) % n;
+            if (Motion.Clip == CatClip.Sit && n > 1)
+            {
+                // 座っている絵は、端まで行ったら逆向きに戻す（まわりを見る小さな動きなので、逆に回しても不自然でない）
+                int k = Mathf.FloorToInt(Motion.Time * clip.Fps) % (2 * n - 2);
+                frame = k < n ? k : 2 * n - 2 - k;
+            }
             var tex = clip.Frames[frame];
             bool air = Motion.Clip == CatClip.Air || Motion.Clip == CatClip.Fall || path;
             float w = tex.width * cm, h = tex.height * cm;
@@ -269,7 +298,8 @@ namespace Window.App
             float left = mirror ? Body.X - (w - clip.Meta.cx * cm) : Body.X - clip.Meta.cx * cm;
             // 足を置く高さは、その場の見た目の塀の上端に合わせる（当たり判定の上端とは、場所ごとに数cm 違う）
             float lip = _lane.LipAt(Body.X);
-            float bottom = air ? Body.Y + _centreHeight - clip.Meta.cy * cm : Body.Y + lip;
+            // 座った腰としっぽは、前足の着く線より下に写っている（floor_px）。その分だけ絵を下げ、前足を面に合わせる
+            float bottom = air ? Body.Y + _centreHeight - clip.Meta.cy * cm : Body.Y + lip - clip.Meta.floor_px * cm;
             if (path && clip.Meta.anchor_px != null && clip.Meta.anchor_px.Length == n * 6 && Body.Maneuver != CatManeuver.None)
             {
                 // よじ登る・届かずに落ちる。絵の決まった点を、場面の決まった点に固定して置く: 踏み切る前は立っていた所、

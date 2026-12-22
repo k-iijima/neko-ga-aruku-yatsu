@@ -9,7 +9,7 @@ namespace Window.App
     [Serializable]
     public sealed class CatClipMeta
     {
-        public float cx, cy, fps = 24f, ground_px_per_frame, mpp_scale = 1f, dx_px, dy_px, duration, air_accel_px, land_px, standoff_px, catch_at;
+        public float cx, cy, fps = 24f, ground_px_per_frame, mpp_scale = 1f, dx_px, dy_px, duration, air_accel_px, land_px, standoff_px, catch_at, floor_px;
         public float air_from = 0.25f, air_to = 0.9f, enter_phase, exit_phase;
         public float[] path_u, path_v, foot_px, lift_px;
         /// <summary>
@@ -63,6 +63,7 @@ namespace Window.App
             (CatClip.Walk, "walk"), (CatClip.Run, "run"), (CatClip.Air, "air"), (CatClip.Fall, "fall"),
             (CatClip.Land, "land"), (CatClip.Squeeze, "squeeze"), (CatClip.JumpUp, "jumpup"), (CatClip.JumpDown, "jumpdown"),
             (CatClip.Turn, "turn"), (CatClip.Idle, "idle"), (CatClip.JumpOver, "jumpover"), (CatClip.Hiss, "hiss"), (CatClip.Meow, "meow"),
+            (CatClip.SitDown, "sitdown"), (CatClip.Sit, "sit"), (CatClip.Wash, "wash"), (CatClip.Rise, "rise"),
             (CatClip.Scramble, "scramble"), (CatClip.Slip, "slip"),
         };
 
