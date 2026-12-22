@@ -29,8 +29,8 @@ cat_5_lierise は、立つ間にネコが約6% 大きくなるので、立った
 （立つ間だけでずらすと、着いている後ろ足が 8cm すべって見えた）。
 
 この4本のネコは、胴に対する頭の大きさが、歩きや座った絵と違う（寝そべった姿は 0.85倍、寝た姿は約1.08倍、起きて立った姿は
-約0.75倍）。体の大きさは胴と背中の高さで合わせ、頭は、頭のまわりだけを拡大して歩きの絵にそろえる（track で頭を追い、swell で
-拡大する）。色味と明るさも、歩きの絵に寄せる（tone）。
+約0.75倍）。頭は、そのまわりだけを拡大して歩きの絵にそろえる（track で頭を追い、swell で拡大する）。寝た姿は、体ごと縮めて
+頭をそろえる（shrink）。橙の毛の明るさ・赤み・黄みも、歩きの絵にそろえる（tone）。
 
 大きさと位置は、座った姿を「座っている」絵（cat_5p_sit、tools/sit_clip.py）の最初のコマに合わせて決める: 胴の大きさの比で
 1画素の長さを、輪郭の重なりで横の位置を合わせる。塀の上端が、前足の着く線になる。垂れたしっぽは、その線より下に写る
@@ -65,10 +65,11 @@ WAKE_FROM = 8             # cat_5_wake の動き始め（目を開ける前の�
 WAKE_UP = 54              # 腰を上げて、後ろ足で立ったコマ（ここから、足の着いている所を測る）
 WAKE_SPLIT = 650          # これより左の下端を後ろ足、右の下端を前足とみなす（画素、左から）
 WAKE_STEP = (93, 114)     # 伸びを終えて、前足、後ろ足の順に踏み出す範囲（コマ）。この間に、体が大きくなる
-# 伸びを終えるまでの体の大きさ（寝た姿を 1 として）。コマ番号と値。腰を上げる間に約1.12倍になる（伸びた姿の胴の長さと
-# 腰の高さを、歩きの絵と比べて決めた。1 のままだと、伸びた姿が1割あまり大きく見えた）
-WAKE_BODY = ((0, 1.0), (36, 1.0), (60, 1.12), (93, 1.12))
-WAKE_TO = (118, 150)      # 立ち終わりは、歩きの姿勢にいちばん近いコマをこの範囲から選ぶ
+# 伸びを終えるまでの体の大きさ。コマ番号と、何分の1に縮めるか。頭の大きさが、どのコマでも歩きの絵と同じになるように決めた
+WAKE_BODY = ((0, 1.08), (36, 1.08), (60, 1.16), (93, 1.16))
+WAKE_PIVOT = 590          # 縮めるときに動かさない点（後ろ足の着いている所。画素、左から）
+STAND_WIDE = 1.07         # 立った姿を、縦に対して横へ広げる割合。このネコは、歩きの絵より胴が短く脚が長い
+WAKE_TO = (118, 128)      # 立ち終わりは、歩きの姿勢にいちばん近いコマをこの範囲から選ぶ
 WAKE_SINK = 3             # 足の下端を、塀の上端よりこれだけ下に置く（画素。ほかの絵と同じく、足先の数画素が線の下に出る）
 WAKE_HANG = 8             # 起きる絵の、腰を上げる前で、塀の上端よりこれ（画素）以上 下まで写っているコマは、巻いたしっぽが塀の手前に掛かっている
 # この4本の動画のネコは、胴に対する頭の大きさが、歩きや座った絵と違う（歩きの絵の横顔を型にして測った）。胴の大きさで
@@ -83,8 +84,7 @@ WAKE_RADIUS = 62          # cat_5_wake の頭を覆う半径（寝た姿の頭�
 # cat_5_wake の頭の大きさ（寝そべった姿の頭を 1 として）。コマ番号と値。立った姿の横顔を型にして測った
 WAKE_HEAD = ((0, 1.27), (90, 1.27), (102, 1.30), (114, 1.38), (191, 1.38))
 SWELL_REACH = 2.6         # 頭の半径の何倍の所で、拡大を 0 に戻すか（首と肩の中で、なだらかに元の大きさへつなぐ）
-TONE_B = 31.0             # 色味（Lab の b、黄み）をここへそろえる。歩き 32、座っている絵 30。この4本は 28〜29.5 で、白っぽく見えた
-WAKE_LIGHT = (0.975, 1.04)    # cat_5_wake は、始めが寝ている絵より明るく、終わりが歩きの絵より暗い。明るさに掛ける値（始め、終わり）
+FUR = (58.0, 14.8, 33.8)  # 橙の毛の色（Lab の明るさ、赤み、黄み）。歩きの絵の平均。4本とも赤みが約2割 足りず、黄緑がかって見えた
 
 
 def load(name: str) -> tuple:
@@ -150,29 +150,44 @@ def swell(frame: np.ndarray, centre: tuple, radius: float, gain: float) -> np.nd
     return result
 
 
-def tone(frames: list, light: tuple = (1.0, 1.0)) -> list:
-    """色味（黄み）を TONE_B へそろえ、明るさに light（始め、終わり）を掛ける。白い毛は色味が小さいので、ほとんど変わらない。"""
-    labs = [cv2.cvtColor(f[..., :3], cv2.COLOR_BGR2LAB).astype(np.float32) for f in frames]
-    mean = np.array([float(lab[..., 2][f[..., 3] > 240].mean()) - 128.0 for lab, f in zip(labs, frames)])
-    mean = np.convolve(np.pad(mean, 4, mode="edge"), np.ones(9) / 9.0, mode="valid")
+def tone(frames: list) -> list:
+    """橙の毛の明るさ、赤み、黄み（Lab）を、コマごとに歩きの絵の値（FUR）へそろえる。白い毛は色味が小さいので、ほとんど変わらない。"""
+    labs = [cv2.cvtColor(f[..., :3].astype(np.float32) / 255.0, cv2.COLOR_BGR2LAB) for f in frames]
+    fur = []
+    for lab, f in zip(labs, frames):
+        inside = lab[f[..., 3] > 240]
+        fur.append(inside[np.hypot(inside[:, 1], inside[:, 2]) > 22.0].mean(axis=0))
+    fur = np.pad(np.array(fur), ((4, 4), (0, 0)), mode="edge")
+    fur = np.stack([np.convolve(fur[:, c], np.ones(9) / 9.0, mode="valid") for c in range(3)], axis=1)
     out = []
-    for j, (lab, f) in enumerate(zip(labs, frames)):
-        lab[..., 2] = 128.0 + (lab[..., 2] - 128.0) * float(np.clip(TONE_B / mean[j], 1.0, 1.15))
-        lab[..., 0] *= light[0] + (light[1] - light[0]) * j / float(max(1, len(frames) - 1))
+    for lab, f, own in zip(labs, frames, fur):
         g = f.copy()
-        g[..., :3] = cv2.cvtColor(np.clip(lab, 0, 255).astype(np.uint8), cv2.COLOR_LAB2BGR)
+        bgr = cv2.cvtColor((lab * np.clip(np.float32(FUR) / own, 0.85, 1.3)).astype(np.float32), cv2.COLOR_LAB2BGR)
+        g[..., :3] = np.clip(bgr * 255.0 + 0.5, 0, 255).astype(np.uint8)
         out.append(g)
     return out
 
 
-def upright(wake: list, top: int, z_end: float, heads: np.ndarray) -> list:
+def shrink(frame: np.ndarray, top: int, z: float) -> np.ndarray:
+    """塀の上端の上の決まった点（WAKE_PIVOT）を中心に、z 分の1に縮める。体は塀に着いたまま小さくなる。"""
+    if abs(z - 1.0) < 1e-3:
+        return frame
+    m = np.float32([[1 / z, 0, WAKE_PIVOT * (1 - 1 / z)], [0, 1 / z, top * (1 - 1 / z)]])
+    return unpremultiply(cv2.warpAffine(premultiply(frame), m, frame.shape[1::-1], flags=cv2.INTER_LINEAR))
+
+
+def upright(wake: list, top: int, stand_area: float, heads: np.ndarray) -> list:
     """cat_5_wake のコマを、ネコの大きさと足の高さが変わらないように直す。
 
-    この動画は、塀の上端は動かない。ネコの体は、腰を上げる間に約1.12倍になる（WAKE_BODY）。そのあと立つ所で、前足、後ろ足の順に、
-    塀の手前の青い面へ踏み出して、足が塀の上端より 130画素 下に着き、体が約1.5倍に大きくなる（カメラへ近づいた写り方）。
-    頭は、その間に約1.1倍にしかならないので、立った姿は頭が小さい。コマごとに、後ろ足と前足の着いている所を結ぶ線が塀の
-    上端に重なるように、回して、縮めて、置き直す。縮める前に、頭のまわりだけを拡大して、頭を歩きの絵の大きさに保つ。
-    z_end は、立ち終わった姿を何分の1に縮めるか。heads は、コマごとの頭の真ん中。
+    この動画のネコは、伸びを終えて立つ所で、前足、後ろ足の順に、塀の手前の青い面へ踏み出す。足は塀の上端より 130画素 下に
+    着き、体は約1.4倍に大きくなる。コマごとに次のように直す。
+    - 大きさ: 伸びを終えるまでは、頭の大きさから決めた割合（WAKE_BODY）で縮める。立つ間は、体の面積が、伸びた姿から歩きの絵の
+      面積（stand_area、画素）へなめらかに移るように縮める。背中の高さだけで合わせると、このネコは脚が長く胴が短いので、
+      立つ間に体が約25% 縮んで見えた。
+    - 足の高さ: 後ろ足から前足までの間で、列ごとに絵を持ち上げて、どちらの足も塀の上端に着ける。絵を回してそろえると、
+      腰がいったん沈んで、縮んだように見えた。
+    - 頭: まわりだけを拡大して、歩きの絵の大きさに保つ。
+    heads は、コマごとの頭の真ん中。
     """
     alpha = [f[..., 3] > 128 for f in wake]
     n = len(wake)
@@ -188,21 +203,31 @@ def upright(wake: list, top: int, z_end: float, heads: np.ndarray) -> list:
     # 腰を上げる前は、体が塀の上に載っている（垂れたしっぽの先を、足と取り違えない）。足の着く所は、腰を上げた所の値を使う
     blend = np.array([smooth((i - (WAKE_UP - 12)) / 12.0) for i in range(n)])
     hind[:WAKE_UP], fore[:WAKE_UP] = hind[WAKE_UP], fore[WAKE_UP]
-    box = lambda v: np.convolve(np.pad(v, 2, mode="edge"), np.ones(5) / 5.0, mode="valid")
+    box = lambda v, r=2: np.convolve(np.pad(v, r, mode="edge"), np.ones(2 * r + 1) / (2 * r + 1), mode="valid")
     hx, hy, fx, fy = box(hind[:, 0]), box(hind[:, 1]) * blend, box(fore[:, 0]), box(fore[:, 1]) * blend
     head = np.interp(np.arange(n), [k[0] for k in WAKE_HEAD], [k[1] for k in WAKE_HEAD])
+    area = box(np.array([float(a.sum()) for a in alpha]), 3)
+    body = np.interp(np.arange(n), [k[0] for k in WAKE_BODY], [k[1] for k in WAKE_BODY])
+    begin = WAKE_STEP[0]
     out = []
     for i in range(n):
-        body = float(np.interp(i, [k[0] for k in WAKE_BODY], [k[1] for k in WAKE_BODY]))
-        z = body + (z_end - WAKE_BODY[-1][1]) * smooth((i - WAKE_STEP[0]) / float(WAKE_STEP[1] - WAKE_STEP[0]))
-        # 寝た姿と伸びの間は、頭が歩きの絵より少し大きい（約1.08倍）。縮めると、あごが塀から浮くので、そのままにする
-        grown = swell(wake[i], heads[min(i, len(heads) - 1)], WAKE_RADIUS, z / (LIE_HEAD * head[i]))
-        angle = float(np.degrees(np.arctan2(fy[i] - hy[i], fx[i] - hx[i])))
-        m = cv2.getRotationMatrix2D((float(hx[i]), float(top + hy[i])), angle, 1.0 / z)
-        m[0, 2] += (hx[WAKE_UP] + (hx[i] - hx[WAKE_UP]) / z) - hx[i]
-        m[1, 2] += top + WAKE_SINK * blend[i] - (top + hy[i])
+        z, wide = float(body[i]), 1.0
+        if i > begin:
+            t = smooth((i - begin) / float(WAKE_STEP[1] - begin))
+            z = float((area[i] / (area[begin] / body[begin] ** 2 * (1 - t) + stand_area * t)) ** 0.5)
+            wide = 1.0 + (STAND_WIDE - 1.0) * t
+        zx, zy = z / wide ** 0.5, z * wide ** 0.5
         h, w = wake[i].shape[:2]
-        out.append(unpremultiply(cv2.warpAffine(premultiply(grown), m, (w, h), flags=cv2.INTER_AREA if z > 1.15 else cv2.INTER_LINEAR)))
+        grown = premultiply(swell(wake[i], heads[min(i, len(heads) - 1)], WAKE_RADIUS, z / (LIE_HEAD * head[i])))
+        x0, x1 = hx[i] + 25.0, max(fx[i], hx[i] + 85.0)      # 後ろ足のつま先までは、同じ高さで持ち上げる
+        xs, ys = np.meshgrid(np.arange(w, dtype=np.float32), np.arange(h, dtype=np.float32))
+        sx = hx[i] + (xs - (WAKE_PIVOT + (hx[i] - WAKE_PIVOT) / zx)) * zx
+        lift = hy[i] + (fy[i] - hy[i]) * np.clip((sx - x0) / (x1 - x0), 0.0, 1.0)
+        sy = top + lift + (ys - top - WAKE_SINK * blend[i]) * zy
+        # 縮めるときにちらつかないように、先に少しぼかす
+        if z > 1.15:
+            grown = cv2.GaussianBlur(grown, (0, 0), 0.35 * z)
+        out.append(unpremultiply(cv2.remap(grown, sx.astype(np.float32), sy.astype(np.float32), cv2.INTER_LINEAR)))
     return out
 
 
@@ -293,18 +318,18 @@ def main() -> None:
         curl_heads = track(curl[:CURL_TURN[1] + 1], HEAD0)
         curl = [swell(f, at + (np.float32(ASLEEP_HEAD) - curl_heads[-1]) * t, HEAD_RADIUS + (WAKE_RADIUS - HEAD_RADIUS) * t,
                       1.0 + (1.0 / LIE_HEAD - 1.0) * (1.0 - t)) for f, at, t in zip(curl, curl_heads, turn)] + curl[CURL_TURN[1] + 1:]
+        curl = [shrink(f, top, 1.0 + (WAKE_BODY[0][1] - 1.0) * t) for f, t in zip(curl, turn)]
         clips["curl"] = [back(f, half) for f in curl[:ASLEEP + 1]]
         clips["sleep"] = [back(f, half) for f in curl[ASLEEP::SLEEP_STEP]]
         rate["sleep"] = FPS / float(SLEEP_STEP)
         whole = ("curl", "sleep")
 
-        # 起きて、伸びをして、立つ。立った背中の高さが、歩きの絵と同じになるように縮める。立ち終わりは、歩きの姿勢に
-        # いちばん近いコマ
+        # 起きて、伸びをして、立つ。立ち終わりは、歩きの姿勢にいちばん近いコマ
         wake, top_wake = load("cat_5_wake")
         assert top == top_wake
         wake_heads = track(wake[:WAKE_TO[1] + 1], ASLEEP_HEAD, half=52, reach=34)
-        z_end = back_height(upright(wake, top, 1.0, wake_heads)[WAKE_TO[1]][:top + 5]) * mpp / walk_back
-        stood = upright(wake, top, z_end, wake_heads)
+        walk_area = float(np.median([alpha(f).sum() for f in walk_frames[::4]])) * (BASE_MPP * walk_meta["mpp_scale"] / mpp) ** 2
+        stood = upright(wake, top, walk_area, wake_heads)
         d = [clip_links.nearest(clip_links.pose(np.ascontiguousarray(stood[i][:top + 5]), scale), walk) for i in range(*WAKE_TO)]
         woke = WAKE_TO[0] + int(np.argmin([x[1] for x in d]))
         # 立ち終わった絵を、その姿勢にいちばん近い歩きの絵と、輪郭がいちばん重なる所へずらす（体の真ん中が、歩きの絵と合う）。
@@ -320,12 +345,12 @@ def main() -> None:
             moved = move_x(alpha(stood[woke]), dx)
             fits[dx] = (moved & target).sum() / float((moved | target).sum())
         end_dx = max(fits, key=fits.get)
-        print(f"起きる: コマ {WAKE_FROM}〜{woke}。立った姿を {z_end:.3f} 分の1に縮める。"
+        print(f"起きる: コマ {WAKE_FROM}〜{woke}。立った背中の高さ {back_height(stood[woke][:top + 5]) * mpp * 100:.1f}cm（歩き {walk_back * 100:.1f}cm）。"
               f"立ち終わりは、歩きの絵と重なる所まで {end_dx * mpp * 100:+.1f}cm ずらす（重なり {fits[end_dx]:.2f}。寝ている間は {-half * mpp * 100:+.1f}cm）")
         clips["stretch"] = [move_x(stood[i], int(round(-half + (end_dx + half) * smooth((i - WAKE_STEP[0]) / float(WAKE_STEP[1] - WAKE_STEP[0])))))
                             for i in range(WAKE_FROM, woke + 1)]
     for name in clips:
-        clips[name] = tone(clips[name], WAKE_LIGHT if name == "stretch" else (1.0, 1.0))
+        clips[name] = tone(clips[name])
     for name, frames in clips.items():
         boxes = [cv2.boundingRect(alpha(f).astype(np.uint8)) for f in frames]
         h, w = frames[0].shape[:2]
