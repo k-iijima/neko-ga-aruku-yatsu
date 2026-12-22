@@ -9,7 +9,7 @@ namespace Window.App
     [Serializable]
     public sealed class CatClipMeta
     {
-        public float cx, cy, fps = 24f, ground_px_per_frame, mpp_scale = 1f, dx_px, dy_px, duration, air_accel_px, land_px, standoff_px;
+        public float cx, cy, fps = 24f, ground_px_per_frame, mpp_scale = 1f, dx_px, dy_px, duration, air_accel_px, land_px, standoff_px, catch_at;
         public float air_from = 0.25f, air_to = 0.9f, enter_phase, exit_phase;
         public float[] path_u, path_v, foot_px, lift_px;
         /// <summary>
@@ -50,7 +50,7 @@ namespace Window.App
             {
                 Duration = Meta.duration, NaturalDx = Meta.dx_px * mpp, NaturalDy = Meta.dy_px * mpp, AirAccel = Meta.air_accel_px * mpp, AirFrom = Meta.air_from, AirTo = Meta.air_to,
                 U = Meta.path_u, V = Meta.path_v, Lift = Lift(mpp), LandIn = Meta.land_px * mpp, Standoff = Meta.standoff_px * mpp,
-                Exact = Meta.anchor_px != null && Meta.anchor_px.Length > 0,
+                Exact = Meta.anchor_px != null && Meta.anchor_px.Length > 0, CatchAt = Meta.catch_at,
             };
         }
     }
@@ -104,6 +104,20 @@ namespace Window.App
         public float[] z;
         /// <summary>塀の上の明るさ（舞台全体を 1 とした倍率）。tools/splat_light.py が足す。なければ一様。</summary>
         public float[] light;
+        /// <summary>
+        /// 足を置く高さの直し（m。x0 が lip_x0、刻みが lip_step）。見た目の塀の上端（手前のふちの粒）は、当たり判定の上端から
+        /// 場所ごとに数cm 上下する。tools/splat_lip.py が足す。なければ直さない。
+        /// </summary>
+        public float lip_x0, lip_step;
+        public float[] lip;
+
+        public float LipAt(float x)
+        {
+            if (lip == null || lip.Length < 2 || lip_step <= 0f) return 0f;
+            float f = Mathf.Clamp((x - lip_x0) / lip_step, 0f, lip.Length - 1.001f);
+            int i = Mathf.FloorToInt(f);
+            return Mathf.Lerp(lip[i], lip[i + 1], f - i);
+        }
 
         public float LightAt(float x)
         {

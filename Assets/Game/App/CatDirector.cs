@@ -184,6 +184,8 @@ namespace Window.App
                 if (side != 0 && Body.Maneuver == CatManeuver.None && CatPilot.EdgeAhead(_terrain, Body, side)) side = 0;
                 if (_s.MaxX > _s.MinX && ((side > 0 && Body.X >= _s.MaxX) || (side < 0 && Body.X <= _s.MinX))) side = 0;
                 Body.Step(_terrain, Step, side * _s.Speed * Motion.SpeedScale, 0f);
+                // 跳んで、前足だけが角に掛かった。よじ登るか、ずり落ちるかを決める
+                CatPilot.Catch(_terrain, Body, _scramble, _slip);
                 Motion.Advance(Body, Step);
 
                 // カメラは、ネコの少し先を写すように横へ付いていく。向きを変えたら、先を写す側もゆっくり入れ替える
@@ -265,7 +267,9 @@ namespace Window.App
             // 左を向いているときは、絵を体の位置で左右反転する
             bool mirror = Motion.Facing < 0;
             float left = mirror ? Body.X - (w - clip.Meta.cx * cm) : Body.X - clip.Meta.cx * cm;
-            float bottom = air ? Body.Y + _centreHeight - clip.Meta.cy * cm : Body.Y;
+            // 足を置く高さは、その場の見た目の塀の上端に合わせる（当たり判定の上端とは、場所ごとに数cm 違う）
+            float lip = _lane.LipAt(Body.X);
+            float bottom = air ? Body.Y + _centreHeight - clip.Meta.cy * cm : Body.Y + lip;
             if (path && clip.Meta.anchor_px != null && clip.Meta.anchor_px.Length == n * 6 && Body.Maneuver != CatManeuver.None)
             {
                 // よじ登る・届かずに落ちる。絵の決まった点を、場面の決まった点に固定して置く: 踏み切る前は立っていた所、
@@ -286,7 +290,8 @@ namespace Window.App
                 if (standoff > 0f && Body.ManeuverEdgeY > Body.ManeuverFromY + CatBody.StepUp)
                     fromX = Body.ManeuverEdgeX - s * Mathf.Max(standoff, (Body.ManeuverEdgeX - fromX) * s);
                 float x = k[frame * 3] * Centre(fromX, p[o]) + k[frame * 3 + 1] * Centre(edgeX, p[o + 2]);
-                bottom = k[frame * 3] * (Body.ManeuverFromY - p[o + 1] * cm) + k[frame * 3 + 1] * (edgeY - p[o + 3] * cm);
+                float fromLip = _lane.LipAt(Body.ManeuverFromX), toLip = _lane.LipAt(slip ? edgeX + s * 0.03f : Body.ManeuverToX);
+                bottom = k[frame * 3] * (Body.ManeuverFromY + fromLip - p[o + 1] * cm) + k[frame * 3 + 1] * (edgeY + toLip - p[o + 3] * cm);
                 left = x - w * 0.5f;
                 mirror = s < 0;
             }
@@ -317,7 +322,7 @@ namespace Window.App
                 sprites.Add(new SplatSprite
                 {
                     Texture = SoftBlob(), Tint = new Color(0f, 0f, 0f, 0.3f),
-                    Position = new Vector3(Body.X, Body.Y - 0.02f, lineZ + 0.01f), Size = new Vector2(w * 0.6f, 0.045f),
+                    Position = new Vector3(Body.X, Body.Y + lip - 0.02f, lineZ + 0.01f), Size = new Vector2(w * 0.6f, 0.045f),
                 });
             }
             // 当たり判定の上端は、見た目の上端より 1〜2cm 高く出る（升目の刻みと、ふちの粒のにじみ）。そのぶん体を下げ、
@@ -341,6 +346,10 @@ namespace Window.App
                 bool Carried(CatClip c) => c == CatClip.Air || c == CatClip.Fall || c == CatClip.JumpUp || c == CatClip.JumpDown
                     || c == CatClip.JumpOver || c == CatClip.Scramble || c == CatClip.Slip;
                 _fadeStays = !Carried(_shown) && !Carried(Motion.Clip);
+                // 跳んでいる途中で角をつかんだときは、跳ぶ絵をその場に残す。体の位置は、つかんだ瞬間にぶら下がる位置へ移るので、
+                // 付いていかせると、跳ぶ絵が一緒に跳ねて2匹に見える
+                bool flying = _shown == CatClip.Air || _shown == CatClip.Fall;
+                if (flying && (Motion.Clip == CatClip.Scramble || Motion.Clip == CatClip.Slip)) _fadeStays = true;
                 // 歩きと、止まっている間の絵は、同じ姿勢に合わせてある（tools/pose_fit.py）。重ねると、頭やしっぽの数mm の
                 // 違いが二重に見えるので、重ねずに入れ替える
                 bool Standing(CatClip c) => c == CatClip.Walk || c == CatClip.Idle;

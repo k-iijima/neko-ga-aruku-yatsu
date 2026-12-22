@@ -52,6 +52,11 @@ namespace Window.Core
         /// 書いてある。足が着いている間と空中とで分けて距離を足すことはしない。
         /// </summary>
         public bool Exact;
+        /// <summary>
+        /// よじ登る・届かずに落ちる動きで、前足が面の角に掛かる所（進み具合 0〜1）。空中で角をつかんだときは、
+        /// 動きをここから始める。
+        /// </summary>
+        public float CatchAt;
 
         public float LiftAt(float progress)
         {
@@ -87,6 +92,11 @@ namespace Window.Core
         public const float MaxOvershoot = 0.05f;     // 跳び乗るとき、着く面より上へ行きすぎてよい高さ（m）。高いと、前足が空を切って見える
         public const float MinPathScale = 0.45f;     // 決まった動きを、元の長さのここまで縮めてよい。構えと着地は筋肉の動きで、重力では決まらない
         public const float MaxPathScale = 1.2f;
+        public const float ForeAt = 0.14f;           // 体の真ん中から、前足の着く所まで（m）
+        public const float HindAt = 0.15f;           // 体の真ん中から、後ろ足の着く所まで（m）
+        public const float PawReach = 0.40f;         // 足元が面の上端にこれだけ足りなくても、前足は角に届く（m）
+        public const float MinHang = 0.5f;           // これより低い段には、ぶら下がらない（後ろ足が下の面に届く）
+        public const float PawAhead = 0.16f;         // 跳んでいる間、伸ばした前足は、体の前の端よりこれだけ先にある（m）
 
         public float X { get; private set; }
         public float Y { get; private set; }
@@ -121,9 +131,24 @@ namespace Window.Core
         /// <summary>よじ登る・届かずに落ちる動きで、前足を掛ける面の角。</summary>
         public float ManeuverEdgeX { get; private set; }
         public float ManeuverEdgeY { get; private set; }
+        /// <summary>
+        /// 空中で、前足だけが足場の角に掛かって止まっている。体の当たり判定の一部が足場に掛かっただけでは、乗れたことに
+        /// しない（前足だけで宙に立って見える）。よじ登るか、ずり落ちるかは CatPilot.Catch が決める。決めなければ、次の一歩で落ちる。
+        /// </summary>
+        public bool Hanging { get; private set; }
+        /// <summary>つかんだ角と、向き。</summary>
+        public int HangSide { get; private set; }
+        public float HangEdgeX { get; private set; }
+        public float HangEdgeY { get; private set; }
+        /// <summary>体の前の端が、角を越えている距離（m）。面の横にぶつかってつかんだときは 0。</summary>
+        public float HangOver { get; private set; }
+        /// <summary>足元が、面の上端に足りない高さ（m）。上から掛かったときは 0。</summary>
+        public float HangShort { get; private set; }
+        /// <summary>上から掛かった（体の前の端が、足場の上にある）。そうでなければ、面の横に前足が届いてつかんだ。</summary>
+        public bool HangFromAbove { get; private set; }
 
         float _peak;
-        bool _started;
+        bool _started, _noCatch;
         CatPath _path;
         float _fromX, _fromY, _toX, _toY, _pathSeconds, _overshoot = 1f, _airU0, _airU1, _settle = 1f;
         int _side = 1;
@@ -148,12 +173,57 @@ namespace Window.Core
         public bool Begin(CatManeuver kind, CatPath path, float toX, float toY, int side, float edgeX, float edgeY)
         {
             if (!Grounded || Maneuver != CatManeuver.None) return false;
+            Start(kind, path, X, Y, toX, toY, side, edgeX, edgeY);
+            ManeuverProgress = 0f;
+            _started = true;
+            return true;
+        }
+
+        /// <summary>
+        /// 空中で角をつかんだ所から、決まった動きを途中から始める。始点 (fromX, fromY) は、その動きが床から始まったとしたら
+        /// ネコが立っていた所（絵を置く基準になる）。登る動きは、体の高さが今の高さに合う所から始める。
+        /// </summary>
+        public bool BeginHanging(CatManeuver kind, CatPath path, float fromX, float fromY, float toX, float toY)
+        {
+            if (!Hanging || Maneuver != CatManeuver.None) return false;
+            Hanging = false;
+            float y = Y;
+            Start(kind, path, fromX, fromY, toX, toY, HangSide, HangEdgeX, HangEdgeY);
+            // 面の横にぶつかってつかんだときは、ぶら下がる所から始める。上から掛かったときは、体がもう面の高さにあるので、
+            // 体の高さが合う所（体を引き上げ終わる頃）から始める
+            float p = path.CatchAt;
+            if (toY - fromY > StepUp && HangFromAbove)
+            {
+                for (; p < 0.97f; p += 0.01f)
+                {
+                    path.Sample(p, out _, out float v);
+                    if (fromY + (toY - fromY) * v + path.LiftAt(p) >= y - 0.02f) break;
+                }
+            }
+            ManeuverProgress = p;
+            Vx = Vy = 0f;
+            return true;
+        }
+
+        /// <summary>つかんだ角を離して落ちる。着地するまで、もうつかまない。</summary>
+        public void Release()
+        {
+            if (!Hanging) return;
+            Hanging = false;
+            _noCatch = true;
+            float clear = Width * 0.5f + 0.005f;
+            if ((HangEdgeX - X) * HangSide < clear) X = HangEdgeX - HangSide * clear;
+            Vx = 0f;
+        }
+
+        void Start(CatManeuver kind, CatPath path, float fromX, float fromY, float toX, float toY, int side, float edgeX, float edgeY)
+        {
             ManeuverEdgeX = edgeX;
             ManeuverEdgeY = edgeY;
             Maneuver = kind;
             _path = path;
-            _fromX = X;
-            _fromY = Y;
+            _fromX = fromX;
+            _fromY = fromY;
             _toX = toX;
             _toY = toY;
             _side = side;                   // 左へ動くときは、同じ道を左右反転して使う
@@ -161,10 +231,10 @@ namespace Window.Core
             // 伸びて、塀のはるか上を通ってしまう。行きすぎは MaxOvershoot までに抑える
             float peak = 1f;
             foreach (float v in path.V) peak = Math.Max(peak, v);
-            float over = (peak - 1f) * Math.Abs(toY - Y);
+            float over = (peak - 1f) * Math.Abs(toY - fromY);
             _overshoot = over > MaxOvershoot ? MaxOvershoot / over : 1f;
             // 空中で体が上下する幅が、元の動きの何倍になるか。山なりに跳ぶ動きは、いちばん高い所までの高さで比べる
-            float reach = Math.Abs(toY - Y) * (1f + (peak - 1f) * _overshoot);
+            float reach = Math.Abs(toY - fromY) * (1f + (peak - 1f) * _overshoot);
             float natural = Math.Abs(path.NaturalDy) * peak;
             float ratio = natural > 0.01f && path.Lift == null ? reach / natural : 1f;
             // 加速度が分からない動きは、元の長さのまま使い、高いときだけ少し延ばす
@@ -179,11 +249,8 @@ namespace Window.Core
             while (settle > 0 && Math.Abs(path.U[settle - 1] - path.U[n - 1]) < 0.01f && Math.Abs(path.V[settle - 1] - path.V[n - 1]) < 0.01f
                 && Math.Abs(path.LiftAt((settle - 1) / (float)(n - 1))) < 0.005f) settle--;
             _settle = Math.Max(path.AirTo, settle / (float)(n - 1));
-            ManeuverProgress = 0f;
             Grounded = false;
             Squeezing = false;
-            _started = true;
-            return true;
         }
 
         /// <summary>
@@ -224,6 +291,8 @@ namespace Window.Core
             JustJumped = _started;
             _started = false;
             JustLanded = false;
+            if (Hanging) Release();          // つかんだ後、よじ登るとも落ちるとも決めてもらえなかった
+            if (Grounded) _noCatch = false;
             if (Maneuver != CatManeuver.None)
             {
                 ManeuverProgress += dt / _pathSeconds;
@@ -269,7 +338,7 @@ namespace Window.Core
             if (!Grounded) Vy -= Gravity * dt;
 
             MoveX(terrain, Vx * dt);
-            MoveY(terrain, Vy * dt);
+            if (!Hanging) MoveY(terrain, Vy * dt);
 
             if (Grounded) AirTime = 0f;
             else AirTime += dt;
@@ -280,6 +349,8 @@ namespace Window.Core
             Blocked = false;
             float half = Width * 0.5f, nx = X + dx;
             float height = Squeezing ? CrouchHeight : Height;
+            // 跳んでいる間は、伸ばした前足が面に届いた所でつかむ（体がぶつかるまで待つと、前足が面の中に入って見える）
+            if (!Grounded && !_noCatch && dx != 0f && CatchFace(t, dx > 0f ? 1 : -1, nx + (dx > 0f ? PawAhead : -PawAhead))) return;
             if (!t.SolidBox(nx - half, Y + 0.01f, nx + half, Y + height))
             {
                 X = nx;
@@ -309,6 +380,44 @@ namespace Window.Core
             }
             Blocked = true;
             Vx = 0f;
+        }
+
+        /// <summary>空中で面の横にぶつかった。上端が前足の届く高さにあり、下が深ければ、角をつかむ。</summary>
+        bool CatchFace(TerrainGrid t, int side, float nx)
+        {
+            float half = Width * 0.5f, probe = nx + side * half;
+            float top = t.GroundBelow(probe, Y + PawReach + 0.02f);
+            float miss = top - Y;
+            if (miss <= 0.01f || miss > PawReach || t.Solid(probe, top + 0.03f)) return false;
+            // 面の位置。前足の先は面より奥まで届いていることがあるので、体の前の端から先へ探す
+            float edge = float.NaN;
+            for (float x = X + side * half; float.IsNaN(edge); x += side * t.Cell * 0.5f)
+            {
+                bool last = (probe - x) * side <= 0f;
+                if (last) x = probe;                    // 刻みの間に落ちないよう、前足の先そのものも見る
+                if (t.Solid(x, top - 0.01f))
+                {
+                    float col = (float)Math.Floor((x - t.OriginX) / t.Cell);
+                    edge = t.OriginX + (side > 0 ? col : col + 1f) * t.Cell;
+                }
+                if (last) break;
+            }
+            if (float.IsNaN(edge) || top - t.GroundBelow(X, Y + 0.05f) < MinHang) return false;
+            Hang(side, edge, top, 0f, miss, false);
+            return true;
+        }
+
+        void Hang(int side, float edgeX, float edgeY, float over, float miss, bool fromAbove)
+        {
+            Hanging = true;
+            HangFromAbove = fromAbove;
+            HangSide = side;
+            HangEdgeX = edgeX;
+            HangEdgeY = edgeY;
+            HangOver = over;
+            HangShort = miss;
+            Vx = Vy = 0f;
+            Blocked = false;
         }
 
         void MoveY(TerrainGrid t, float dy)
@@ -345,6 +454,45 @@ namespace Window.Core
             }
             // 着地。足を、当たった面の上にそろえる
             float top = Math.Max(Math.Max(t.GroundBelow(X - half + 0.01f, Y), t.GroundBelow(X + half - 0.01f, Y)), t.GroundBelow(X, Y));
+            // 前へ跳んできて、体の前の端だけが足場に掛かった（後ろ足の下に足場がない）。乗れたことにしない。
+            // 下が深ければ、前足で角をつかむ。低い段なら、段の手前へ下がって、下の面に降りる
+            int side = Vx > 0.05f ? 1 : Vx < -0.05f ? -1 : 0;
+            if (side != 0 && !_noCatch && top - t.GroundBelow(X + side * (half - 0.01f), Y) <= StepUp && top - t.GroundBelow(X - side * HindAt, Y) > StepUp)
+            {
+                float edge = X + side * half;
+                for (float d = 0.01f; d <= Width; d += t.Cell * 0.5f)
+                {
+                    float x = X + side * (half - d);
+                    if (top - t.GroundBelow(x, Y) <= StepUp) continue;
+                    float col = (float)Math.Floor((x - t.OriginX) / t.Cell);
+                    edge = t.OriginX + (side > 0 ? col + 1f : col) * t.Cell;
+                    break;
+                }
+                if (top - t.GroundBelow(edge - side * 0.03f, top - 0.01f) >= MinHang)
+                {
+                    Hang(side, edge, top, (X + side * half - edge) * side, 0f, true);
+                    Y = Math.Max(Y, top);
+                    return;
+                }
+                X = edge - side * (half + 0.005f);
+                Vx = 0f;
+                return;
+            }
+            // 逆に、体の後ろの端だけが、跳んできた足場に残っている（前足の下にも後ろ足の下にも足場がない）。これも乗れた
+            // ことにしない。足場から離れて、そのまま落ちる
+            if (side != 0 && top - t.GroundBelow(X - side * (half - 0.01f), Y) <= StepUp && top - t.GroundBelow(X - side * HindAt, Y) > StepUp
+                && top - t.GroundBelow(X + side * ForeAt, Y) > StepUp)
+            {
+                for (float d = 0.01f; d <= Width; d += t.Cell * 0.5f)
+                {
+                    float x = X - side * (half - d);
+                    if (top - t.GroundBelow(x, Y) <= StepUp) continue;
+                    float col = (float)Math.Floor((x - t.OriginX) / t.Cell);
+                    X = t.OriginX + (side > 0 ? col : col + 1f) * t.Cell + side * (half + 0.005f);
+                    break;
+                }
+                return;
+            }
             Y = top;
             Vy = 0f;
             Grounded = true;

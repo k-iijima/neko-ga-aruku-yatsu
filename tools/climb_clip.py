@@ -224,6 +224,8 @@ def main() -> None:
         "duration": n / (FPS * 2.0), "air_accel_px": 0.0, "air_from": progress(c["ground"]), "air_to": progress(c["air_to"]),
         "anchor_px": [float(v) for row in np.hstack(anchors) for v in row],
         "anchor_w": [float(v) for row in w for v in row],
+        # 前足が面の角に掛かる所。空中で角をつかんだときは、動きをここから始める（CatBody.BeginHanging）
+        "catch_at": progress(c["flight"]),
     }
     b1 = w[:, 1]
     standoff = (anchors[1][0, 0] - anchors[0][0, 0]) * mpp      # 動きを始める所。段の面から、体の真ん中まで

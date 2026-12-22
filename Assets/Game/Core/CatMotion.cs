@@ -235,6 +235,48 @@ namespace Window.Core
             return Low(at) && Low(at + side * Crack);
         }
 
+        public const float CatchPull = 0.10f;        // 上から掛かったとき、体の前の端が角をこれだけ越えていれば、よじ登れる（m）
+        public const float CatchShort = 0.15f;       // 面の横にぶつかったとき、足元が上端にこれだけ足りなくても、よじ登れる（m）
+
+        /// <summary>
+        /// 空中で前足が角に掛かったとき（CatBody.Hanging）に、どうなるかを決める。動きを始めたら true。
+        /// 十分に届いていれば、後ろ足で面を蹴ってよじ登る。届き方が足りなければ、ぶら下がってから、ずり落ちる。
+        /// 動きを渡されていないとき、登った先や落ちた先に立つ場所がないときは、そのまま離して落とす。
+        /// </summary>
+        public static bool Catch(TerrainGrid terrain, CatBody body, CatPath scramble, CatPath slip)
+        {
+            if (!body.Hanging) return false;
+            int side = body.HangSide;
+            float face = body.HangEdgeX, top = body.HangEdgeY, half = CatBody.Width * 0.5f;
+            bool Fits(float x, float y) => !terrain.SolidBox(x - half, y + 0.01f, x + half, y + CatBody.Height);
+            // 体を置く高さ。体の幅の中の、いちばん高い面（上端は列ごとに数cm 上下する。真ん中の列だけで見ると、体が隣の列に埋まる）
+            float Rest(float x, float y)
+            {
+                float h = terrain.GroundBelow(x + half - 0.01f, y);
+                for (float at = x - half + 0.01f; at < x + half - 0.01f; at += terrain.Cell) h = Math.Max(h, terrain.GroundBelow(at, y));
+                return h;
+            }
+            bool enough = body.HangFromAbove ? body.HangOver >= CatchPull : body.HangShort <= CatchShort;
+            if (enough && scramble != null)
+            {
+                float land = face + side * Math.Max(scramble.LandIn > 0f ? scramble.LandIn : LandIn, TopClear);
+                float from = face - side * Math.Max(scramble.Standoff, half + 0.02f);
+                // 登った先の高さは、角の高さと数cm 違うことがある（上端のでこぼこ）。立てるかどうかは、その場の高さで見る
+                float onTop = Rest(land, top + CatBody.StepUp);
+                if (Math.Abs(onTop - top) <= CatBody.StepUp && Fits(land, onTop)
+                    && body.BeginHanging(CatManeuver.Scramble, scramble, from, terrain.GroundBelow(from, top - 0.05f), land, onTop)) return true;
+            }
+            if (slip != null)
+            {
+                // 落ちた先は、体の幅のどこかが載る、いちばん高い面（面の足元が盛り上がっていても、体が埋まらない）
+                float from = face - side * Math.Max(slip.Standoff, half + 0.02f);
+                float floor = Rest(from, top - 0.05f);
+                if (top - floor >= CatBody.MinHang && Fits(from, floor) && body.BeginHanging(CatManeuver.Slip, slip, from, floor, from, floor)) return true;
+            }
+            body.Release();
+            return false;
+        }
+
         public const float JumpSpeed = 3.0f;         // 人が跳ばせるときの、上向きの速さ（m/s）。高さ約46cm
         public const float StepDown = 0.45f;         // ここまでの段は、前足を下ろして降りる。これより高い段は、跳んで降りる（m）
         public const float DropLength = 0.7f;        // 低い面へ跳んで降りる距離（m）
@@ -271,8 +313,10 @@ namespace Window.Core
                 float half = CatBody.Width * 0.5f;
                 float toX = body.X + side * BoundLength;
                 float land = terrain.GroundBelow(toX, body.Y + CatBody.StepUp + 0.02f);
+                // 着く所は、前の端だけでなく、後ろ足の下にも足場がいる（切れ目の向こうに、前半分だけ掛かる所へは、この動きで跳ばない）
                 bool level = Math.Abs(land - body.Y) <= CatBody.StepUp
-                    && Math.Abs(terrain.GroundBelow(toX + side * (half - 0.02f), body.Y + CatBody.StepUp + 0.02f) - body.Y) <= CatBody.StepUp;
+                    && Math.Abs(terrain.GroundBelow(toX + side * (half - 0.02f), body.Y + CatBody.StepUp + 0.02f) - body.Y) <= CatBody.StepUp
+                    && Math.Abs(terrain.GroundBelow(toX - side * CatBody.HindAt, body.Y + CatBody.StepUp + 0.02f) - body.Y) <= CatBody.StepUp;
                 float near = body.X + side * half, far = toX + side * half;
                 bool clear = !terrain.SolidBox(Math.Min(near, far), body.Y + CatBody.StepUp + 0.02f, Math.Max(near, far), body.Y + CatBody.Height + 0.1f);
                 if (level && clear && body.Begin(CatManeuver.JumpOver, bound, toX, land)) return true;

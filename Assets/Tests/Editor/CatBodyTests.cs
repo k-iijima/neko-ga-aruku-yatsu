@@ -955,5 +955,281 @@ namespace Window.Tests
             Assert.AreEqual(CatManeuver.JumpOver, b.Maneuver);
             Assert.Greater(b.X, 4.65f);
         }
+        // 切れ目のある塀。x < 5 と x >= far が高さ 2、その間は底（高さ 0.5）
+        static TerrainGrid Gap(float far) => Ground(x => x < 5f || x >= far ? 2f : 0.5f);
+
+        // 角をつかんだ所から続ける動き。up はよじ登る（面の上へ）、そうでなければ届かずに落ちる（元の床へ）
+        static CatPath HangPath(bool up)
+        {
+            const int n = 21;
+            var p = new CatPath { Duration = 1f, U = new float[n], V = new float[n], Exact = true, CatchAt = 0.4f, Standoff = 0.3f, LandIn = 0.2f };
+            for (int i = 0; i < n; i++)
+            {
+                float k = i / (float)(n - 1);
+                p.U[i] = up ? k : 0f;
+                p.V[i] = up ? System.Math.Min(1f, k * 1.2f) : 0f;
+            }
+            if (!up) p.Lift = new[] { 0f, 0.6f, 1.2f, 0.6f, 0f };
+            return p;
+        }
+
+        // 毎秒 1.3m、上向き 3m で跳ぶと、約0.61秒後に、0.80m 先で元の高さに戻る。前の端が、向こうの角を over だけ越える所から跳ぶ
+        static CatBody LeapAcross(TerrainGrid t, float farEdge, float over)
+        {
+            var b = new CatBody(t, farEdge + over - CatBody.Width * 0.5f - 0.796f, 2.5f);
+            Assert.IsTrue(b.Leap(1.3f, 3f));
+            return b;
+        }
+
+        [Test]
+        public void LeapThatOnlyGetsItsFrontOverTheFarEdgeDoesNotStandThere()
+        {
+            // 体の前の端だけが向こうの足場に掛かった。乗れたことにしない（前足だけで宙に立って見える）。
+            // よじ登るとも落ちるとも決めなければ、角を離して、切れ目の底へ落ちる
+            var t = Gap(5.8f);
+            var b = LeapAcross(t, 5.8f, 0.05f);
+            bool hung = false;
+            for (float s = 0f; s < 2f; s += Dt)
+            {
+                b.Step(t, Dt, 1.3f, 0f);
+                if (!b.Hanging) continue;
+                hung = true;
+                Assert.AreEqual(5.8f, b.HangEdgeX, 0.01f);
+                Assert.AreEqual(2f, b.HangEdgeY, 0.01f);
+                Assert.AreEqual(0.05f, b.HangOver, 0.04f);
+                Assert.AreEqual(1, b.HangSide);
+            }
+            Assert.IsTrue(hung);
+            Assert.IsTrue(b.Grounded);
+            Assert.AreEqual(0.5f, b.Y, 0.03f);
+            Assert.LessOrEqual(b.X + CatBody.Width * 0.5f, 5.8f + 1e-3f);
+        }
+
+        [Test]
+        public void BarelyCaughtEdgeSlipsBackDownIntoTheGap()
+        {
+            var t = Gap(5.8f);
+            var b = LeapAcross(t, 5.8f, 0.05f);
+            bool slipped = false;
+            for (float s = 0f; s < 3f; s += Dt)
+            {
+                b.Step(t, Dt, 0f, 0f);
+                CatPilot.Catch(t, b, HangPath(true), HangPath(false));
+                slipped |= b.Maneuver == CatManeuver.Slip;
+                Assert.AreNotEqual(CatManeuver.Scramble, b.Maneuver);
+                if (b.Maneuver == CatManeuver.Slip) Assert.GreaterOrEqual(b.ManeuverProgress, 0.4f - 1e-3f);    // 角をつかんだ所から始まる
+            }
+            Assert.IsTrue(slipped);
+            Assert.IsTrue(b.Grounded);
+            Assert.AreEqual(0.5f, b.Y, 0.03f);
+            Assert.AreEqual(5.5f, b.X, 0.03f);       // 面から、動きの始まる距離だけ手前
+        }
+
+        [Test]
+        public void WellCaughtEdgeIsScrambledUp()
+        {
+            var t = Gap(5.8f);
+            var b = LeapAcross(t, 5.8f, 0.15f);
+            bool climbed = false;
+            for (float s = 0f; s < 3f; s += Dt)
+            {
+                b.Step(t, Dt, 0f, 0f);
+                CatPilot.Catch(t, b, HangPath(true), HangPath(false));
+                climbed |= b.Maneuver == CatManeuver.Scramble;
+                Assert.AreNotEqual(CatManeuver.Slip, b.Maneuver);
+            }
+            Assert.IsTrue(climbed);
+            Assert.IsTrue(b.Grounded);
+            Assert.AreEqual(2f, b.Y, 0.03f);
+            Assert.AreEqual(6f, b.X, 0.03f);
+        }
+
+        [Test]
+        public void LeapThatGetsTheHindFeetAcrossLandsNormally()
+        {
+            var t = Gap(5.4f);
+            var b = LeapAcross(t, 5.4f, 0.5f);
+            for (float s = 0f; s < 2f; s += Dt)
+            {
+                b.Step(t, Dt, 0f, 0f);
+                Assert.IsFalse(b.Hanging);
+            }
+            Assert.IsTrue(b.Grounded);
+            Assert.AreEqual(2f, b.Y, 0.03f);
+            Assert.Greater(b.X - CatBody.HindAt, 5.4f);
+        }
+
+        [Test]
+        public void LowStepIsNotHungFrom()
+        {
+            // 高さ 30cm の段に、前の端だけ掛かった。ぶら下がる高さではないので、段の手前に降りる
+            var t = Ground(x => x < 5f ? 1f : 1.3f);
+            var b = new CatBody(t, 5.05f - CatBody.Width * 0.5f - 0.632f, 1.5f);
+            Assert.IsTrue(b.Leap(1.3f, 3f));
+            for (float s = 0f; s < 2f; s += Dt)
+            {
+                b.Step(t, Dt, 0f, 0f);
+                Assert.IsFalse(b.Hanging);
+            }
+            Assert.IsTrue(b.Grounded);
+            Assert.AreEqual(1f, b.Y, 0.03f);
+            Assert.LessOrEqual(b.X + CatBody.Width * 0.5f, 5f + 1e-3f);
+        }
+
+        [Test]
+        public void JumpDoesNotUseTheBoundWhenOnlyTheFrontHalfWouldLand()
+        {
+            // 決まった動きで跳ぶと、着く所に体をそのまま置く。向こうの足場に前半分しか乗らない所へは、放物線で跳ぶ
+            // （届き方で、よじ登るか、落ちるかが決まる）
+            var t = Gap(5.6f);
+            var b = new CatBody(t, 5.65f - CatPilot.BoundLength, 2.5f);
+            var m = new CatMotion();
+            Assert.IsTrue(CatPilot.Jump(b, m, 1, 0.5f, t, BoundPath()));
+            Assert.AreEqual(CatManeuver.None, b.Maneuver);
+            Assert.IsFalse(b.Grounded);
+        }
+        // 向こうの面に、足元が上端より miss だけ低い高さで、前足が届く所から跳ぶ（毎秒 1.3m、上向き 3m）
+        static CatBody LeapAtFace(TerrainGrid t, float face, float miss)
+        {
+            float time = (3f + (float)System.Math.Sqrt(9f + 19.6f * miss)) / 9.8f;
+            var b = new CatBody(t, face - CatBody.PawAhead - CatBody.Width * 0.5f - 1.3f * time, 2.5f);
+            Assert.IsTrue(b.Leap(1.3f, 3f));
+            return b;
+        }
+
+        [Test]
+        public void FaceHitJustBelowTheTopIsScrambledUpFromTheHang()
+        {
+            // 足元が上端に 10cm 足りない高さで、前足が面に届いた。角をつかみ、ぶら下がる所から体を引き上げる
+            var t = Gap(5.8f);
+            var b = LeapAtFace(t, 5.8f, 0.10f);
+            float first = -1f;
+            for (float s = 0f; s < 3f; s += Dt)
+            {
+                b.Step(t, Dt, 0f, 0f);
+                if (b.Hanging)
+                {
+                    Assert.AreEqual(0.10f, b.HangShort, 0.04f);
+                    Assert.AreEqual(5.8f, b.HangEdgeX, 0.01f);
+                    Assert.LessOrEqual(b.X + CatBody.Width * 0.5f, 5.8f + 1e-3f);    // 体は面の中に入っていない
+                }
+                CatPilot.Catch(t, b, HangPath(true), HangPath(false));
+                if (b.Maneuver == CatManeuver.Scramble && first < 0f) first = b.ManeuverProgress;
+                Assert.AreNotEqual(CatManeuver.Slip, b.Maneuver);
+            }
+            Assert.AreEqual(0.4f, first, 0.02f);
+            Assert.IsTrue(b.Grounded);
+            Assert.AreEqual(2f, b.Y, 0.03f);
+            Assert.AreEqual(6f, b.X, 0.03f);
+        }
+
+        [Test]
+        public void FaceHitWellBelowTheTopSlips()
+        {
+            var t = Gap(5.8f);
+            var b = LeapAtFace(t, 5.8f, 0.30f);
+            bool slipped = false;
+            for (float s = 0f; s < 3f; s += Dt)
+            {
+                b.Step(t, Dt, 0f, 0f);
+                if (b.Hanging) Assert.AreEqual(0.30f, b.HangShort, 0.04f);
+                CatPilot.Catch(t, b, HangPath(true), HangPath(false));
+                slipped |= b.Maneuver == CatManeuver.Slip;
+                Assert.AreNotEqual(CatManeuver.Scramble, b.Maneuver);
+            }
+            Assert.IsTrue(slipped);
+            Assert.IsTrue(b.Grounded);
+            Assert.AreEqual(0.5f, b.Y, 0.03f);
+        }
+
+        [Test]
+        public void FaceHitFarBelowTheTopIsNotCaught()
+        {
+            // 前足が届かない高さ（上端より 60cm 下）で面にぶつかった。つかめずに、そのまま落ちる
+            var t = Gap(5.8f);
+            var b = LeapAtFace(t, 5.8f, 0.60f);
+            for (float s = 0f; s < 3f; s += Dt)
+            {
+                b.Step(t, Dt, 0f, 0f);
+                Assert.IsFalse(b.Hanging);
+            }
+            Assert.IsTrue(b.Grounded);
+            Assert.AreEqual(0.5f, b.Y, 0.03f);
+        }
+        [Test]
+        public void PawsReachTheFaceBeforeTheFeetDropBelowTheTop()
+        {
+            // 前足が面に届いた時は、足元がまだ上端より上にある。そのまま進み、足元が上端より下がった所でつかむ。
+            // つかんだ角は面の位置（前足の先が届いている奥の位置ではない）で、ぎりぎりなので、よじ登る
+            var t = Gap(5.8f);
+            var b = new CatBody(t, 5.8f - CatBody.Width * 0.5f - 0.817f, 2.5f);
+            Assert.IsTrue(b.Leap(1.3f, 3f));
+            bool climbed = false;
+            for (float s = 0f; s < 3f; s += Dt)
+            {
+                b.Step(t, Dt, 0f, 0f);
+                if (b.Hanging)
+                {
+                    Assert.IsFalse(b.HangFromAbove);
+                    Assert.AreEqual(5.8f, b.HangEdgeX, 0.01f);
+                    Assert.Less(b.HangShort, 0.08f);
+                }
+                CatPilot.Catch(t, b, HangPath(true), HangPath(false));
+                climbed |= b.Maneuver == CatManeuver.Scramble;
+                Assert.AreNotEqual(CatManeuver.Slip, b.Maneuver);
+            }
+            Assert.IsTrue(climbed);
+            Assert.AreEqual(2f, b.Y, 0.03f);
+        }
+
+        [Test]
+        public void SlipLandsOnTheHighestGroundUnderTheBody()
+        {
+            // 面の足元が盛り上がっている（幅 10cm、高さ 30cm）。落ちた先で、体がそこに埋まらない
+            var t = Ground(x => x < 5f || x >= 5.8f ? 2f : x >= 5.7f ? 0.8f : 0.5f);
+            var b = LeapAtFace(t, 5.8f, 0.30f);
+            bool slipped = false;
+            for (float s = 0f; s < 3f; s += Dt)
+            {
+                b.Step(t, Dt, 0f, 0f);
+                CatPilot.Catch(t, b, HangPath(true), HangPath(false));
+                slipped |= b.Maneuver == CatManeuver.Slip;
+            }
+            Assert.IsTrue(slipped);
+            Assert.IsTrue(b.Grounded);
+            Assert.AreEqual(0.8f, b.Y, 0.03f);
+        }
+        [Test]
+        public void ScrambleStillWorksWhenTheTopBehindTheEdgeIsSlightlyHigher()
+        {
+            // 上端が列ごとに 5cm 上下する塀（角と、登った先の真ん中が低い）。登った先に立てるかは、体の幅の中のいちばん高い面で見る
+            // （角の高さで見ると、体が床に埋まるとみなして、よじ登れる所で落ちてしまう）
+            var t = Ground(x => x < 5f ? 2f : x < 5.8f ? 0.5f : x < 5.9f ? 1.95f : x < 5.95f ? 2f : x < 6.05f ? 1.95f : 2f);
+            var b = new CatBody(t, 5.8f - CatBody.Width * 0.5f - 0.817f, 2.5f);
+            Assert.IsTrue(b.Leap(1.3f, 3f));
+            bool climbed = false;
+            for (float s = 0f; s < 3f; s += Dt)
+            {
+                b.Step(t, Dt, 0f, 0f);
+                CatPilot.Catch(t, b, HangPath(true), HangPath(false));
+                climbed |= b.Maneuver == CatManeuver.Scramble;
+                Assert.AreNotEqual(CatManeuver.Slip, b.Maneuver);
+            }
+            Assert.IsTrue(climbed);
+            Assert.IsTrue(b.Grounded);
+            Assert.AreEqual(2f, b.Y, 0.03f);
+        }
+        [Test]
+        public void LeapThatOnlyKeepsItsRearOnTheNearEdgeFallsIn()
+        {
+            // 跳んだが届かず、体の後ろの端だけが元の足場に残った。そこに立たずに、切れ目へ落ちる
+            var t = Gap(6.4f);
+            var b = new CatBody(t, 4.41f, 2.5f);
+            Assert.IsTrue(b.Leap(1.3f, 3f));
+            Run(t, b, 2f, 0f);
+            Assert.IsTrue(b.Grounded);
+            Assert.AreEqual(0.5f, b.Y, 0.03f);
+            Assert.Greater(b.X - CatBody.Width * 0.5f, 5f - 1e-3f);
+        }
     }
 }
