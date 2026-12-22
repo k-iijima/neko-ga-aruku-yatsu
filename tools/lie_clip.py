@@ -14,7 +14,7 @@
     lie      cat_5_lietail の、寝そべっている間。ゲームでは、端まで行ったら逆向きに戻してくり返す
     liedown  cat_5_lietail の、起き上がって座る所を逆に回した物（座った姿 → 寝そべった姿）。終わりは lie の最後のコマに
              つながるので、ゲームでは lie を最後のコマから逆向きに始める
-    lierise  cat_5_lierise の、動き始めから四つ足で立つまで
+    lierise  cat_5_lierise の、動き始めから四つ足で立つまで。終わりは tools/wake_walk.py で歩きの絵へつなぐ
     curl     cat_5_curl の、丸まり終わるまで。最初のコマは lie の最初のコマと同じ姿
     sleep    cat_5_curl の、寝ている間（1コマおき）。ゲームでは、端まで行ったら逆向きに戻してくり返す
     stretch  cat_5_wake の、目を開けてから立つまで。ネコの大きさと足の高さが途中で変わるので、コマごとに直す（upright）。
@@ -310,8 +310,13 @@ def main() -> None:
     clips = {
         "liedown": [tail[sit_at]] * STILL + [back(f, int(round(half * smooth(j / float(len(down) - 1))))) for j, f in enumerate(down)],
         "lie": [back(f, half) for f in tail[:LIE_TO + 1]],
-        "lierise": [settle(i) for i in range(RISE_FROM, last + 1)],
     }
+    # 腰が上がる間に、後ろ足を踏み直し、形と模様を歩きの絵へ移す
+    fit = BASE_MPP * walk_meta["mpp_scale"] / mpp
+    link = wake_walk.RISE
+    assert last - RISE_FROM == link.end and abs(centre_x - link.centre) < 0.5, "立つ絵か歩きの絵が変わった。wake_walk.RISE の表を拾い直す"
+    walk_on = lambda centre: wake_walk.on_canvas(walk_frames[wake_walk.WALK], walk_meta["cx"], fit, top, rise[0].shape, centre)
+    clips["lierise"] = wake_walk.join(tone([settle(i) for i in range(RISE_FROM, last + 1)]), walk_on(link.centre), link)
     rate = {}
     if (ROOT / "data" / "video" / "cat_5_curl.mp4").exists():
         curl, top_curl = load("cat_5_curl")
@@ -333,17 +338,16 @@ def main() -> None:
         wake_heads = track(wake[:LAST + 1], ASLEEP_HEAD, half=52, reach=34)
         walk_area = float(np.median([alpha(f).sum() for f in walk_frames[::4]])) * (BASE_MPP * walk_meta["mpp_scale"] / mpp) ** 2
         stood = tone(upright(wake[:LAST + 1], top, walk_area, wake_heads))
-        fit = BASE_MPP * walk_meta["mpp_scale"] / mpp
-        goal = wake_walk.on_canvas(walk_frames[wake_walk.WALK], walk_meta["cx"], fit, top, stood[0].shape)
-        stood = wake_walk.join(wake_legs.plant(stood), goal)
+        link = wake_walk.WAKE
+        stood = wake_walk.join(wake_legs.plant(stood), walk_on(link.centre), link)
         # 歩きの絵の体の真ん中が、ゲームでの体の位置に来るようにずらす。寝ている間の分（half）から、踏み出す間に少しずつ変える
-        end_dx = int(round(centre_x - wake_walk.CENTRE))
-        print(f"起きる: コマ {WAKE_FROM}〜{wake_walk.END}（終わりは、歩きの絵の {wake_walk.WALK} コマ目）。"
+        end_dx = int(round(centre_x - link.centre))
+        print(f"起きる: コマ {WAKE_FROM}〜{link.end}（終わりは、歩きの絵の {wake_walk.WALK} コマ目）。"
               f"ずらす量は、寝ている間 {-half * mpp * 100:+.1f}cm → 終わり {end_dx * mpp * 100:+.1f}cm")
         clips["stretch"] = [move_x(stood[i], int(round(-half + (end_dx + half) * smooth((i - WAKE_STEP[0]) / float(WAKE_STEP[1] - WAKE_STEP[0])))))
-                            for i in range(WAKE_FROM, wake_walk.END + 1)]
+                            for i in range(WAKE_FROM, link.end + 1)]
     for name in clips:
-        if name != "stretch":      # 歩きの絵へつなぐ前に合わせてある
+        if name not in ("lierise", "stretch"):      # 歩きの絵へつなぐ前に合わせてある
             clips[name] = tone(clips[name])
     for name, frames in clips.items():
         boxes = [cv2.boundingRect(alpha(f).astype(np.uint8)) for f in frames]
