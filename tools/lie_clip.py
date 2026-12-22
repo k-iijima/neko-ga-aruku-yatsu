@@ -17,7 +17,8 @@
     lierise  cat_5_lierise の、動き始めから四つ足で立つまで
     curl     cat_5_curl の、丸まり終わるまで。最初のコマは lie の最初のコマと同じ姿
     sleep    cat_5_curl の、寝ている間（1コマおき）。ゲームでは、端まで行ったら逆向きに戻してくり返す
-    stretch  cat_5_wake の、目を開けてから立つまで。ネコの大きさと足の高さが途中で変わるので、コマごとに直す（upright）
+    stretch  cat_5_wake の、目を開けてから立つまで。ネコの大きさと足の高さが途中で変わるので、コマごとに直す（upright）。
+             奥の脚は tools/wake_legs.py で塀に着け、終わりは tools/wake_walk.py で歩きの絵へつなぐ
 
 座った姿から寝そべる動画（cat_5_lie）は、途中でカットが入ってネコが約1.57倍に拡大したので、動きには使っていない
 （最後のコマを、上の2本の最初の1コマにした）。上の2本は、塀の上端（青い面の上のへり）が1画素も動かず、ネコの大きさも
@@ -47,6 +48,8 @@ from frame_morph import premultiply, unpremultiply
 from sit_clip import front_paw
 from video_frames import back_height
 import clip_links
+import wake_legs
+import wake_walk
 
 ROOT = Path(__file__).resolve().parent.parent
 ANIM = ROOT / "Assets" / "Generated" / "animation"
@@ -69,7 +72,7 @@ WAKE_STEP = (93, 114)     # 伸びを終えて、前足、後ろ足の順に踏�
 WAKE_BODY = ((0, 1.08), (36, 1.08), (60, 1.16), (93, 1.16))
 WAKE_PIVOT = 590          # 縮めるときに動かさない点（後ろ足の着いている所。画素、左から）
 STAND_WIDE = 1.07         # 立った姿を、縦に対して横へ広げる割合。このネコは、歩きの絵より胴が短く脚が長い
-WAKE_TO = (118, 128)      # 立ち終わりは、歩きの姿勢にいちばん近いコマをこの範囲から選ぶ
+LAST = 129                # cat_5_wake は、このコマまで使う（立ち終わって動かなくなる）
 WAKE_SINK = 3             # 足の下端を、塀の上端よりこれだけ下に置く（画素。ほかの絵と同じく、足先の数画素が線の下に出る）
 WAKE_HANG = 8             # 起きる絵の、腰を上げる前で、塀の上端よりこれ（画素）以上 下まで写っているコマは、巻いたしっぽが塀の手前に掛かっている
 # この4本の動画のネコは、胴に対する頭の大きさが、歩きや座った絵と違う（歩きの絵の横顔を型にして測った）。胴の大きさで
@@ -324,33 +327,24 @@ def main() -> None:
         rate["sleep"] = FPS / float(SLEEP_STEP)
         whole = ("curl", "sleep")
 
-        # 起きて、伸びをして、立つ。立ち終わりは、歩きの姿勢にいちばん近いコマ
+        # 起きて、伸びをして、立つ。立ち上がる間に、奥の脚を塀に着け、形と模様を歩きの絵へ移す
         wake, top_wake = load("cat_5_wake")
         assert top == top_wake
-        wake_heads = track(wake[:WAKE_TO[1] + 1], ASLEEP_HEAD, half=52, reach=34)
+        wake_heads = track(wake[:LAST + 1], ASLEEP_HEAD, half=52, reach=34)
         walk_area = float(np.median([alpha(f).sum() for f in walk_frames[::4]])) * (BASE_MPP * walk_meta["mpp_scale"] / mpp) ** 2
-        stood = upright(wake, top, walk_area, wake_heads)
-        d = [clip_links.nearest(clip_links.pose(np.ascontiguousarray(stood[i][:top + 5]), scale), walk) for i in range(*WAKE_TO)]
-        woke = WAKE_TO[0] + int(np.argmin([x[1] for x in d]))
-        # 立ち終わった絵を、その姿勢にいちばん近い歩きの絵と、輪郭がいちばん重なる所へずらす（体の真ん中が、歩きの絵と合う）。
-        # ずれは、寝ている間の分（half）から、踏み出す間に少しずつ変える
-        near = walk_frames[int(d[woke - WAKE_TO[0]][0])]
+        stood = tone(upright(wake[:LAST + 1], top, walk_area, wake_heads))
         fit = BASE_MPP * walk_meta["mpp_scale"] / mpp
-        near = cv2.resize(near, None, fx=fit, fy=fit, interpolation=cv2.INTER_AREA)[..., 3] > 128
-        target = np.zeros(alpha(stood[woke]).shape, bool)
-        ox, oy = int(round(centre_x - walk_meta["cx"] * fit)), top + 3 - near.shape[0]
-        target[oy:oy + near.shape[0], ox:ox + near.shape[1]] = near
-        fits = {}
-        for dx in range(-200, 201, 2):
-            moved = move_x(alpha(stood[woke]), dx)
-            fits[dx] = (moved & target).sum() / float((moved | target).sum())
-        end_dx = max(fits, key=fits.get)
-        print(f"起きる: コマ {WAKE_FROM}〜{woke}。立った背中の高さ {back_height(stood[woke][:top + 5]) * mpp * 100:.1f}cm（歩き {walk_back * 100:.1f}cm）。"
-              f"立ち終わりは、歩きの絵と重なる所まで {end_dx * mpp * 100:+.1f}cm ずらす（重なり {fits[end_dx]:.2f}。寝ている間は {-half * mpp * 100:+.1f}cm）")
+        goal = wake_walk.on_canvas(walk_frames[wake_walk.WALK], walk_meta["cx"], fit, top, stood[0].shape)
+        stood = wake_walk.join(wake_legs.plant(stood), goal)
+        # 歩きの絵の体の真ん中が、ゲームでの体の位置に来るようにずらす。寝ている間の分（half）から、踏み出す間に少しずつ変える
+        end_dx = int(round(centre_x - wake_walk.CENTRE))
+        print(f"起きる: コマ {WAKE_FROM}〜{wake_walk.END}（終わりは、歩きの絵の {wake_walk.WALK} コマ目）。"
+              f"ずらす量は、寝ている間 {-half * mpp * 100:+.1f}cm → 終わり {end_dx * mpp * 100:+.1f}cm")
         clips["stretch"] = [move_x(stood[i], int(round(-half + (end_dx + half) * smooth((i - WAKE_STEP[0]) / float(WAKE_STEP[1] - WAKE_STEP[0])))))
-                            for i in range(WAKE_FROM, woke + 1)]
+                            for i in range(WAKE_FROM, wake_walk.END + 1)]
     for name in clips:
-        clips[name] = tone(clips[name])
+        if name != "stretch":      # 歩きの絵へつなぐ前に合わせてある
+            clips[name] = tone(clips[name])
     for name, frames in clips.items():
         boxes = [cv2.boundingRect(alpha(f).astype(np.uint8)) for f in frames]
         h, w = frames[0].shape[:2]

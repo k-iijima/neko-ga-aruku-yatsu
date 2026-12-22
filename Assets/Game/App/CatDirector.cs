@@ -427,6 +427,8 @@ namespace Window.App
                 if (_shown == CatClip.LieDown && Motion.Clip == CatClip.Lie) _fadeStart = -1f;
                 // 丸まる絵は寝そべっている絵の最初のコマから始まり、寝ている絵は丸まる絵の最後のコマから始まる
                 if ((_shown == CatClip.Lie && Motion.Clip == CatClip.Curl) || (_shown == CatClip.Curl && Motion.Clip == CatClip.Sleep)) _fadeStart = -1f;
+                // 起きて伸びをする絵の最後のコマは、歩きの絵そのもの（tools/wake_walk.py）
+                if (_shown == CatClip.Stretch && Motion.Clip == CatClip.Walk) _fadeStart = -1f;
             }
             _shown = Motion.Clip;
             _shownFront = front;
