@@ -203,7 +203,7 @@ namespace Window.Tests
             var h = new Hunt(2);
             Assert.IsTrue(h.Round(0.3f));
             h.Until(() => h.Mouse.Settled);
-            h.Mouse.Startle(h.X);
+            h.Mouse.Hear(h.X, true);
             Assert.AreEqual((1, 0, 1), (h.Mouse.Caught, h.Mouse.Streak, h.Mouse.Escaped));
         }
 
@@ -261,6 +261,153 @@ namespace Window.Tests
             float slow = Rate(0.5f);
             Rate(0.6f);
             Assert.Less(Rate(0.75f), slow);
+        }
+
+        [Test]
+        public void VoiceFreezesTheMouseOncePerMouseAndTheCatMayWalkUpToIt()
+        {
+            var h = new Hunt(5);
+            h.Mouse.Stats = new HuntStats { Freeze = 1.2f };
+            h.Until(() => h.Mouse.Now == Mouse.Act.Nibbling);
+            // 声は、聞こえている間 毎回呼ばれる。その間は、すくんだまま
+            for (float s = 0f; s < 1.6f; s += Dt)
+            {
+                h.Mouse.Hear(h.X, s == 0f);
+                h.Step(false, true);
+            }
+            Assert.AreEqual(Mouse.Act.Frozen, h.Mouse.Now);
+            for (float s = 0f; s < 1.1f; s += Dt) h.Step(true, false);           // ふつうに歩いても逃げない
+            Assert.AreEqual(Mouse.Act.Frozen, h.Mouse.Now);
+            h.Until(() => h.Mouse.Now == Mouse.Act.Nibbling, most: 0.3f);
+            h.Mouse.Hear(h.X, true);                                             // 2回目は、すくまず、顔を上げるだけ
+            h.Mouse.Hear(h.X, false);
+            Assert.AreEqual(Mouse.Act.Listening, h.Mouse.Now);
+            Assert.AreEqual(0, h.Mouse.Escaped);
+        }
+
+        [Test]
+        public void PounceOnAFrozenMouseWorks()
+        {
+            var h = new Hunt(5);
+            h.Mouse.Stats = new HuntStats { Freeze = 1.2f };
+            h.Until(() => h.Mouse.Now == Mouse.Act.Nibbling);
+            h.Mouse.Hear(h.X, true);
+            Assert.IsTrue(h.Pounce(true));
+        }
+
+        [Test]
+        public void CallingBringsTheNextMouseSooner()
+        {
+            float Wait(bool call)
+            {
+                var h = new Hunt(9);
+                h.Mouse.Stats = new HuntStats { Lure = 1.8f };
+                h.Until(() => h.Mouse.Settled);
+                h.Mouse.Stats.Freeze = 0f;
+                h.Mouse.Hear(h.X, true);                                         // すくむ強化がないうちは、いる時に鳴くと逃げる
+                h.Until(() => !h.Mouse.Present);
+                float from = h.Clock;
+                if (call) h.Mouse.Hear(h.X, true);
+                h.Until(() => h.Mouse.Present);
+                return h.Clock - from;
+            }
+            Assert.Less(Wait(true), 0.6f);
+            Assert.Greater(Wait(false), 1.5f);
+        }
+
+        [Test]
+        public void BrownRatShakesOffTheFirstPounceUnlessThePawsAreBig([Values(false, true)] bool strong)
+        {
+            var h = new Hunt(3);
+            h.Mouse.Stats = new HuntStats { Brown = true, Strong = strong };
+            h.Mouse.Invite(MouseKind.Brown);
+            h.Mouse.Carry(10, 3, 0);
+            h.Until(() => h.Mouse.Now == Mouse.Act.Nibbling);
+            Assert.AreEqual(MouseKind.Brown, h.Mouse.Kind);
+            Assert.AreEqual(strong, h.Pounce(true));
+            if (strong) return;
+            h.Until(() => h.Mouse.Now == Mouse.Act.Cowering, most: 1.5f);
+            Assert.That(h.Gap, Is.InRange(0.35f, 1f), "その場から、もう一度届く");
+            Assert.IsTrue(h.Pounce(true));
+            Assert.AreEqual((11, 4, 0), (h.Mouse.Caught, h.Mouse.Streak, h.Mouse.Escaped));
+        }
+
+        [Test]
+        public void WoodMouseHopsAwayAfterALookButStaysWithinReachOfTheScreen()
+        {
+            var h = new Hunt(3);
+            h.Mouse.Stats = new HuntStats { Wood = true };
+            h.Mouse.Invite(MouseKind.Wood);
+            h.Mouse.Carry(10, 0, 0);
+            h.Until(() => h.Mouse.Settled);
+            float at = h.Mouse.X, top = 0f;
+            for (float s = 0f; s < 20f; s += Dt)
+            {
+                h.Step(false, true);
+                if (h.Mouse.Hopping) top = Math.Max(top, h.Mouse.Y - 1f);
+                Assert.IsTrue(h.Mouse.Present);
+            }
+            Assert.That(h.Mouse.X - at, Is.InRange(0.4f, 0.62f));               // 2回まで
+            Assert.Greater(top, 0.03f);
+        }
+
+        [Test]
+        public void TwinsAreCaughtTogetherForBothScores()
+        {
+            var h = new Hunt(3);
+            h.Mouse.Invite(MouseKind.Roof, true);
+            h.Mouse.Carry(10, 0, 0);
+            h.Until(() => h.Mouse.Now == Mouse.Act.Nibbling);
+            Assert.IsTrue(h.Mouse.Twin);
+            float bonus = h.Mouse.Bonus;
+            Assert.IsTrue(h.Pounce(true));
+            Assert.AreEqual((12, 2), (h.Mouse.Caught, h.Mouse.Streak));
+            Assert.AreEqual(30 * bonus * 2.1f, h.Mouse.LastPoints, 3f);
+        }
+
+        [Test]
+        public void EyesLengthenTheWarningAndKeepTheNutBig()
+        {
+            float Warning(HuntStats stats)
+            {
+                var h = new Hunt(4);
+                h.Mouse.Stats = stats;
+                h.Until(() => h.Mouse.Now == Mouse.Act.Listening);
+                float from = h.Clock;
+                h.Until(() => h.Mouse.Now == Mouse.Act.Watching);
+                return h.Clock - from;
+            }
+            Assert.AreEqual(0.24f, Warning(new HuntStats { Warn = 0.24f }) - Warning(new HuntStats()), 0.02f);
+            float After(float savor)
+            {
+                var h = new Hunt(4);
+                h.Mouse.Stats = new HuntStats { Savor = savor };
+                h.Until(() => h.Mouse.Settled);
+                for (float s = 0f; s < 5f; s += Dt) h.Step(false, true);
+                return h.Mouse.Bonus;
+            }
+            Assert.AreEqual(Mouse.FullBonus, After(2.4f), 0.01f);
+            Assert.Less(After(0f), 2.6f);
+        }
+
+        [Test]
+        public void RightEyeBringsRicherMice()
+        {
+            double Average(HuntStats stats)
+            {
+                double sum = 0;
+                var m = new Mouse(77) { Stats = stats };
+                for (int i = 0; i < 4000; i++)
+                {
+                    m.Carry(30, 0, 0);
+                    sum += Mouse.Worth(m.Kind) * (m.Twin ? 2 : 1);
+                }
+                TestContext.WriteLine($"1匹の点の平均 {sum / 4000:F1}");
+                return sum / 4000;
+            }
+            double plain = Average(new HuntStats()), wood = Average(new HuntStats { Wood = true }), full = Average(new HuntStats { Wood = true, Brown = true, Rare = 6, Whites = true });
+            Assert.Greater(wood, plain);
+            Assert.Greater(full, wood * 1.5);
         }
 
         [Test]

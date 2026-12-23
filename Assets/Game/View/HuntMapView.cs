@@ -13,32 +13,20 @@ namespace Window.View
     {
         public enum Tap { None, Selected, Bought, Refused, Go }
 
-        // まだ作っていない目、耳、額、輪郭。薄い線だけを出して、先に顔があることを見せる
+        // まだ作っていない額と輪郭。薄い線だけを出して、先に顔があることを見せる
         static readonly float[][] Later =
         {
-            Ring(-205f), Ring(205f),
             new[] { -165f, -330f, -245f, -400f, -330f, -470f, -405f, -385f, -440f, -290f, -490f, -150f, -500f, 0f, -470f, 200f, -365f, 300f, -200f, 350f, 0f, 365f,
                 200f, 350f, 365f, 300f, 470f, 200f, 500f, 0f, 490f, -150f, 440f, -290f, 405f, -385f, 330f, -470f, 245f, -400f, 165f, -330f, 0f, -375f, -165f, -330f },
             new[] { 0f, -220f, 0f, -300f, 0f, -375f }, new[] { -75f, -335f, 0f, -300f, 75f, -335f },
         };
-
-        static float[] Ring(float x)
-        {
-            var p = new float[18];
-            for (int i = 0; i < 9; i++)
-            {
-                p[i * 2] = x + 108f * Mathf.Cos(i * Mathf.PI / 4f);
-                p[i * 2 + 1] = -175f + 68f * Mathf.Sin(i * Mathf.PI / 4f);
-            }
-            return p;
-        }
 
         sealed class Mark
         {
             public HuntNet.Node Node;
             public RectTransform At;
             public RawImage Glow, Fill, Edge;
-            public Image Line;
+            public Image Line, Other;     // From と Also からの線
             public float Since = 99f;
         }
 
@@ -86,11 +74,9 @@ namespace Window.View
             foreach (var n in HuntNet.Nodes)
             {
                 var m = new Mark { Node = n };
-                if (n.From != null)
-                {
-                    var from = HuntNet.Find(n.From);
-                    m.Line = Line(At(from.X, from.Y), At(n.X, n.Y), 5f * _k, Color.white);
-                }
+                Image Link(string id) => id == null ? null : Line(At(HuntNet.Find(id).X, HuntNet.Find(id).Y), At(n.X, n.Y), 5f * _k, Color.white);
+                m.Line = Link(n.From);
+                m.Other = Link(n.Also);
                 _marks.Add(m);
             }
             foreach (var m in _marks)
@@ -138,6 +124,10 @@ namespace Window.View
                 case HuntNet.Branch.Creep:
                 case HuntNet.Branch.Silent:
                 case HuntNet.Branch.Near: return new Color(0.47f, 0.84f, 1f);
+                case HuntNet.Branch.Sight:
+                case HuntNet.Branch.Rare: return new Color(0.55f, 0.92f, 0.59f);
+                case HuntNet.Branch.Lure:
+                case HuntNet.Branch.Voice: return new Color(0.78f, 0.63f, 1f);
                 default: return new Color(1f, 0.75f, 0.35f);
             }
         }
@@ -153,7 +143,19 @@ namespace Window.View
                 case HuntNet.Branch.Near: return n.Big ? ("わたしは置物", "見られていても、一歩だけ動ける") : ("気配うすめ", "もっと近くまで寄れる。止まるのが少し遅れても許される");
                 case HuntNet.Branch.Far: return n.Big ? ("ネコ大砲", "画面の端から端まで跳びつける") : ("ばね足", "遠くから跳びつける");
                 case HuntNet.Branch.Quick: return n.Big ? ("神速の肉球", "見られてから跳んでも、間に合う") : ("おしりフリフリ", "跳びつくのが速くなる");
-                default: return n.Big ? ("執念の二度跳び", "外しても、もう一度だけ跳びつける") : ("でっかい肉球", "少しずれても押さえられる");
+                case HuntNet.Branch.Sight:
+                    return n.Big ? ("止まって見える瞳", "ネズミが振り返る瞬間が、スローで見える")
+                        : HuntNet.IsWarn(n.Step) ? ("見切り", "顔を上げてから、こちらを見るまでが長くなる") : ("じっと見る目", "木の実が減り始めるのが遅い。得点の倍率が長く続く");
+                case HuntNet.Branch.Rare:
+                    return n.Big ? ("お宝を見抜く瞳", "白いネズミが、3倍来やすくなる")
+                        : n.Step == HuntNet.WoodAt ? ("アカネズミに目をつける", "60点のアカネズミが来る。跳ねて場所を変える")
+                        : n.Step == HuntNet.BrownAt ? ("ドブネズミに目をつける", "100点のドブネズミが来る。1回目は振りほどくので、もう一度跳ぶ")
+                        : ("目利き", "点の高いネズミが来やすくなる");
+                case HuntNet.Branch.Lure: return n.Big ? ("うわさの塀", "ネズミが2匹いっしょに来ることがある。一度に両方捕れる") : ("聞き耳", "次のネズミが早く来る");
+                case HuntNet.Branch.Voice:
+                    return n.Big ? ("王様のひと声", "鳴くと、ネズミがすくんで動けなくなる（1匹に1回）")
+                        : n.Step < 2 ? ("猫なで声", "ネズミがいないときに鳴くと、早く出てくる") : ("腹から声を出す", "すくむ時間が長くなる");
+                default: return n.Big ? ("執念の二度跳び", "外しても、もう一度だけ跳びつける") : ("でっかい肉球", "少しずれても押さえられる。2つ取ると、ドブネズミも一度で押さえられる");
             }
         }
 
@@ -247,7 +249,13 @@ namespace Window.View
                 m.Fill.color = has ? tone : dark;
                 m.Edge.color = has ? Color.Lerp(tone, Color.white, 0.5f) : new Color(tone.r, tone.g, tone.b, open ? 0.95f : 0.32f);
                 m.Glow.color = has ? new Color(tone.r, tone.g, tone.b, 0.55f) : Color.clear;
-                if (m.Line != null) m.Line.color = new Color(tone.r, tone.g, tone.b, has ? 0.95f : open ? 0.45f : 0.16f);
+                // 線は、両端を取ったら濃く、片方だけなら「ここから行ける」と分かる濃さにする
+                void Colour(Image line, string id)
+                {
+                    if (line != null) line.color = new Color(tone.r, tone.g, tone.b, has && net.Has(id) ? 0.95f : has || net.Has(id) ? 0.45f : 0.16f);
+                }
+                Colour(m.Line, m.Node.From);
+                Colour(m.Other, m.Node.Also);
             }
             _select.gameObject.SetActive(_chosen != null);
             _buyBack.gameObject.SetActive(_chosen != null && net.Open(_chosen.Node));

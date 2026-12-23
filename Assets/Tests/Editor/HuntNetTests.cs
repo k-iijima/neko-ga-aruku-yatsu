@@ -11,15 +11,32 @@ namespace Window.Tests
     /// <summary>猫の顔の強化と、その記録。</summary>
     public class HuntNetTests
     {
+        const int All = 58;
+
+        [Test]
+        public void EyeRingOpensFromBothSidesAndLeadsToTheEar()
+        {
+            var net = new HuntNet();
+            net.Earn(1000000);
+            foreach (string id in new[] { "nose", "eyeL0", "eyeL7", "eyeL6" }) Assert.IsTrue(net.Buy(id), id);
+            Assert.IsFalse(net.Buy("pupilL"));                     // 瞳は、下か上から
+            Assert.IsFalse(net.Buy("earL0"));
+            Assert.IsTrue(net.Buy("eyeL5"));                       // 反対回り（1〜4）を取っていなくても、上へ行ける
+            Assert.IsTrue(net.Buy("pupilL"));
+            Assert.IsTrue(net.Buy("earL0"));
+            Assert.IsTrue(net.Buy("eyeL4"), "上から降りてきてもよい");
+            Assert.AreEqual(8, net.Fresh.Count);
+        }
+
         [Test]
         public void EveryPointCanBeReachedFromTheNose()
         {
             var net = new HuntNet();
             net.Earn(1000000);
-            Assert.AreEqual(30, HuntNet.Nodes.Count);
-            Assert.AreEqual(30, HuntNet.Nodes.Select(n => n.Id).Distinct().Count());
+            Assert.AreEqual(All, HuntNet.Nodes.Count);
+            Assert.AreEqual(All, HuntNet.Nodes.Select(n => n.Id).Distinct().Count());
             while (HuntNet.Nodes.FirstOrDefault(n => net.CanBuy(n)) is HuntNet.Node next) Assert.IsTrue(net.Buy(next.Id));
-            Assert.AreEqual(30, net.Count);
+            Assert.AreEqual(All, net.Count);
             Assert.AreEqual(1000000 - HuntNet.Nodes.Sum(n => n.Cost), net.Points);
         }
 
@@ -43,8 +60,9 @@ namespace Window.Tests
             var net = new HuntNet();
             net.Earn(1000000);
             string State() => string.Join(",", typeof(HuntStats).GetFields().Select(f => f.GetValue(net.Stats)));
-            foreach (var n in HuntNet.Nodes)
+            while (net.Count < All)
             {
+                var n = HuntNet.Nodes.First(m => net.CanBuy(m));
                 string before = State();
                 Assert.IsTrue(net.Buy(n.Id), n.Id);
                 Assert.AreNotEqual(before, State(), n.Id);
@@ -66,7 +84,7 @@ namespace Window.Tests
             var net = new HuntNet();
             var random = new Random(3);
             int laps = 0, caught = 0, streak = 0, dry = 0, longestDry = 0, first = 0;
-            while (net.Count < 30 && laps < 200)
+            while (net.Count < All && laps < 200)
             {
                 laps++;
                 for (int i = 0; i < 4; i++)
@@ -74,9 +92,10 @@ namespace Window.Tests
                     if (random.NextDouble() > 0.9) { streak = 0; continue; }
                     caught++;
                     streak++;
-                    var kind = caught <= 2 ? MouseKind.House : caught > 5 && random.NextDouble() < 0.05 ? MouseKind.White
-                        : random.NextDouble() < Math.Max(0.4, 0.8 - 0.02 * caught) ? MouseKind.House : MouseKind.Roof;
-                    net.Earn((int)(Mouse.Worth(kind) * net.Stats.Points * 2.43 * Math.Min(2.0, 1 + 0.1 * (streak - 1))));
+                    var mouse = new Mouse((uint)random.Next(1, 1 << 30)) { Stats = net.Stats };
+                    mouse.Carry(caught - 1, 0, 0);
+                    double speed = Math.Min(3.0, 2.43 + net.Stats.Savor * 2 / 7);
+                    net.Earn((int)(Mouse.Worth(mouse.Kind) * (mouse.Twin ? 2 : 1) * net.Stats.Points * speed * Math.Min(2.0, 1 + 0.1 * (streak - 1))));
                     if (first == 0 && net.Points >= 40) first = caught;
                 }
                 int had = net.Count;
@@ -86,7 +105,7 @@ namespace Window.Tests
                 TestContext.WriteLine($"強化 {laps}周目: {net.Count}点、残り {net.Points}");
             }
             Assert.AreEqual(2, first);
-            Assert.That(laps, Is.InRange(12, 40));
+            Assert.That(laps, Is.InRange(20, 45));
             Assert.LessOrEqual(longestDry, 3);                     // 何も取れない周が、4周続かない
         }
 

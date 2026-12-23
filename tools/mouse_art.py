@@ -28,8 +28,13 @@ COATS = {
     "roof": (FUR, BELLY, SKIN, EAR, (0.05, 0.04, 0.04)),
     "house": (np.array([0.84, 0.79, 0.73]), np.array([0.86, 0.84, 0.80]), np.array([0.90, 0.68, 0.64]), np.array([0.78, 0.60, 0.56]), (0.05, 0.04, 0.04)),
     "white": (np.array([1.02, 1.00, 0.96]), np.array([1.05, 1.03, 1.00]), np.array([0.98, 0.74, 0.72]), np.array([0.94, 0.72, 0.70]), (0.55, 0.06, 0.10)),
+    # アカネズミは、橙がかった茶で腹が白く、目と耳が大きい。ドブネズミは、灰がかった茶で、耳が小さい
+    "wood": (np.array([0.80, 0.56, 0.36]), np.array([1.02, 1.00, 0.95]), np.array([0.92, 0.70, 0.64]), np.array([0.80, 0.56, 0.46]), (0.04, 0.03, 0.03)),
+    "brown": (np.array([0.50, 0.42, 0.34]), np.array([0.72, 0.68, 0.61]), np.array([0.80, 0.60, 0.54]), np.array([0.62, 0.47, 0.41]), (0.04, 0.03, 0.03)),
 }
 EYE = COATS["roof"][4]
+SHAPES = {"wood": (1.22, 1.30), "brown": (0.72, 0.85)}      # 耳と目の大きさ（クマネズミを 1 として）
+EARS, EYES = 1.0, 1.0
 
 n = PPC * FINE
 gy, gx = np.mgrid[0:int(H * n), 0:int(W * n)].astype(np.float32)
@@ -113,18 +118,19 @@ class Canvas:
         self.put(np.asarray(colour) * ((0.72 + 0.30 * np.clip(across, -1, 1)) * dim)[..., None], best * n / 1.5 + 0.5)
 
     def eye(self, x, y, r=0.44):
-        dark = np.array(EYE)
+        dark, r = np.array(EYE), r * EYES
         self.put(dark[None, None] * np.ones((*X.shape, 1)), (r - np.hypot((X - x) / 1.05, Y - y)) * n / 1.5 + 0.5)
         self.put(np.ones((*X.shape, 3)) * 0.92, (r * 0.28 - np.hypot(X - x - r * 0.15, Y - y - r * 0.42)) * n / 1.5 + 0.5)
 
     def head(self, x, y, turn, ear=0.0, wide=1.0):
         """横を向いた頭。(x, y) は頭の真ん中、turn は鼻先の上げ下げ（度）。"""
         c, s = np.cos(np.radians(turn)), np.sin(np.radians(turn))
+        wide, tall = wide * EARS, EARS
         at = lambda u, v: (x + u * c - v * s, y + u * s + v * c)
-        self.skin(*at(-1.0, 1.75 + ear), 0.95 * wide, 1.20, turn + 18, EAR, 0.72)
+        self.skin(*at(-1.0, 1.75 + ear), 0.95 * wide, 1.20 * tall, turn + 18, EAR, 0.72)
         self.fur([(*at(0, 0), 2.15, 1.62, turn), (*at(1.75, -0.42), 1.55, 0.92, turn - 12)])
-        self.skin(*at(-0.75, 1.45 + ear), 1.02 * wide, 1.22, turn + 12, EAR, 1.05)
-        self.skin(*at(-0.62, 1.32 + ear), 0.66 * wide, 0.86, turn + 12, SKIN, 1.12)
+        self.skin(*at(-0.75, 1.45 + ear), 1.02 * wide, 1.22 * tall, turn + 12, EAR, 1.05)
+        self.skin(*at(-0.62, 1.32 + ear), 0.66 * wide, 0.86 * tall, turn + 12, SKIN, 1.12)
         self.eye(*at(1.05, 0.42))
         self.skin(*at(3.22, -0.62), 0.24, 0.20, 0, SKIN, 0.95)
         for v in (0.55, 0.0, -0.6):
@@ -246,9 +252,10 @@ def digit(text):
 
 
 def job(args):
-    global FUR, BELLY, SKIN, EAR, EYE
+    global FUR, BELLY, SKIN, EAR, EYE, EARS, EYES
     kind, name, i = args
     FUR, BELLY, SKIN, EAR, EYE = COATS[kind]
+    EARS, EYES = SHAPES.get(kind, (1.0, 1.0))
     Canvas.skin.__defaults__ = (0.0, SKIN, 1.0)
     Canvas.line.__defaults__ = (SKIN, 0.85)
     px = POSES[name][0](i).image()

@@ -17,7 +17,7 @@ namespace Window.View
         const int PawMost = 8;
 
         readonly Texture2D[] _digits;            // 0〜9 と +
-        Texture2D _rays, _lines, _paw;
+        Texture2D _rays, _lines, _paw, _wave;
 
         HuntShow(Texture2D[] digits) => _digits = digits;
 
@@ -36,6 +36,23 @@ namespace Window.View
             if (amount < 0.02f) return;
             if (_lines == null) _lines = Draw(1024, SpeedLines);
             Board(sprites, _lines, new Vector3(target.x, target.y, back), 4.4f, 0f, new Color(1f, 1f, 1f, 0.8f * amount));
+        }
+
+        /// <summary>声が、口から先へ弧になって飛ぶ。mouth は口の位置、since は声が出てからの秒数。</summary>
+        public void Voice(List<SplatSprite> sprites, Vector3 mouth, int facing, float since)
+        {
+            if (_wave == null) _wave = Draw(256, (u, v) => (0.055f - Mathf.Abs(Mathf.Sqrt(u * u + v * v) - 0.9f)) * 60f * Mathf.Clamp01((u - 0.72f) * 9f));
+            for (int i = 0; i < 4; i++)
+            {
+                float t = (since - i * 0.13f) / 0.75f;
+                if (t <= 0f || t >= 1f) continue;
+                float size = 0.12f + 2.6f * t;
+                sprites.Add(new SplatSprite
+                {
+                    Texture = _wave, Tint = new Color(1f, 0.95f, 0.75f, 0.85f * (1f - t)), Size = new Vector2(facing < 0 ? -size : size, size),
+                    Position = mouth - new Vector3(0f, size * 0.5f, 0f),
+                });
+            }
         }
 
         /// <param name="since">捕ってからの秒数。</param>

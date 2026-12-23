@@ -17,11 +17,14 @@ namespace Window.App
         const float FreezeMost = 3.5f;               // 片足を上げたまま固まっていられる長さ（秒）
         const float SlowFrom = 0.34f, SlowTo = 0.62f, Slow = 0.38f;    // 跳びつく絵の中でスローにする所と、その速さ
 
+        const float VoiceFrom = 0.4f;                // 鳴き始めてから、声が出るまで（秒。SoundPlan の声の遅れと同じ）
+        const float NoticeSlow = 0.4f;               // 振り返る瞬間のスローの速さ
+
         const float ShowBack = 0.35f;                // 後光と集中線を置く奥行き（塀の線から。m）。塀の粒より奥にして、塀の面に光をにじませない
 
         readonly MouseArt _art;
         readonly HuntShow _show;
-        float _sinceCatch = -1f, _frozen, _lines;
+        float _sinceCatch = -1f, _frozen, _lines, _called;
         bool _crept, _pouncing, _aimed;
 
         public Mouse Mouse { get; }
@@ -66,11 +69,17 @@ namespace Window.App
         /// <summary>音楽を決めるための、狩りの様子。</summary>
         public MusicCue Music(CatBody body) => new MusicCue
         {
-            Prey = Mouse.Settled, Stared = Mouse.Now == Mouse.Act.Watching, Pouncing = _pouncing && _aimed, Soaring = Soaring(body), Caught = Mouse.Caught,
+            Prey = Mouse.Settled || Mouse.Hopping, Stared = Mouse.Now == Mouse.Act.Watching, Pouncing = _pouncing && _aimed, Soaring = Soaring(body), Caught = Mouse.Caught,
         };
 
         /// <summary>時間の進む速さ。獲物へ跳びつく空中だけ、大げさにスローにする。</summary>
-        public float TimeScale(CatBody body) => Soaring(body) ? Slow : 1f;
+        public float TimeScale(CatBody body) => Soaring(body) ? Slow : Noticing(body) ? NoticeSlow : 1f;
+
+        /// <summary>左の瞳の強化で、ネズミが振り返る瞬間がゆっくり見えている。</summary>
+        bool Noticing(CatBody body) => Stats.Slowly && Mouse.Now == Mouse.Act.Listening && !Mouse.Hunted && body.Maneuver == CatManeuver.None;
+
+        /// <summary>鳴けば、いいことが起きる（すくむ、早く出てくる）。</summary>
+        public bool VoiceHelps => Mouse.Settled ? Stats.Freeze > 0f && Mouse.CanFreeze : Mouse.Now == Mouse.Act.Away && Stats.Lure > 0f;
 
         /// <summary>忍び足で近づいて止まったら、足をそろえずに、その姿勢で固まる。</summary>
         public bool Freeze(CatBody body, CatMotion motion, int move, bool creeping, float dt)
@@ -91,8 +100,11 @@ namespace Window.App
             Mouse.Stats = Net.Stats;
             if (_sinceCatch >= 0f) _sinceCatch += dt;
             // スローの間は時間が遅く進むので、線はその分速く出す
-            _lines = Mathf.MoveTowards(_lines, Soaring(body) ? 1f : 0f, dt * (Soaring(body) ? 16f : 5f));
-            if (motion.Calling) Mouse.Startle(body.X);
+            _lines = Mathf.MoveTowards(_lines, Soaring(body) ? 1f : Noticing(body) ? 0.3f : 0f, dt * (Soaring(body) || Noticing(body) ? 16f : 5f));
+            // 声は、鳴く動きの頭ではなく、口が開いてから聞こえる
+            float called = motion.Calling ? _called + dt : 0f;
+            if (called >= VoiceFrom) Mouse.Hear(body.X, _called < VoiceFrom);
+            _called = called;
             if (_pouncing && (body.Maneuver != CatManeuver.JumpOver || body.ManeuverProgress >= PawDown))
             {
                 // 前足が着いた。放物線で跳んだとき（段から跳び降りるなど）は、ネズミには届かない
@@ -118,7 +130,10 @@ namespace Window.App
             _art.Sprites(sprites, Mouse, line, lane.LipAt(x), lane.LightAt(x));
             bool clear = body.Grounded && !motion.Seated && (_sinceCatch < 0f || _sinceCatch > 2.2f);
             if (Stats.Scent && !Mouse.Present && clear)
-                _art.Scent(sprites, Mouse.Kind, new Vector3(body.X + motion.Facing * 0.25f, body.Y + 0.32f, cat - 0.02f), motion.Facing, Mouse.Time);
+                _art.Scent(sprites, Mouse.Kind, Mouse.Twin, new Vector3(body.X + motion.Facing * 0.25f, body.Y + 0.32f, cat - 0.02f), motion.Facing, Mouse.Time);
+            // 声の強化があるときだけ、鳴いた声が輪になって先へ飛ぶ
+            if (_called >= VoiceFrom && (Stats.Lure > 0f || Stats.Freeze > 0f))
+                _show.Voice(sprites, new Vector3(body.X + motion.Facing * 0.24f, body.Y + 0.27f, cat - 0.025f), motion.Facing, _called - VoiceFrom);
             _show.Lines(sprites, new Vector2(x, Mouse.Y + 0.05f), cat + ShowBack, _lines);
             _show.Caught(sprites, new Vector2(body.X + motion.Facing * 0.1f, body.Y), cat + ShowBack, cat - 0.03f, Mouse.LastPoints, Mouse.Streak, _sinceCatch,
                 Mouse.Kind == MouseKind.White ? 1.6f : 1f);

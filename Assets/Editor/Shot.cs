@@ -43,6 +43,7 @@ namespace Window.EditorTools
     ///   -mouse 1                 -phys で、塀にネズミを来させる。"auto,1,0.6" なら、忍び寄って捕る操縦が操作する
     ///                          （向きと、跳ぶ距離。-moves は使わない）
     ///   -skills "nose,mouth"     -mouse で、取った強化。-caught 30 は、それまでに捕った数（来る種類が変わる）
+    ///   -invite "Wood,Roof+"     -mouse で、来るネズミの種類を順に決める（+ は2匹いっしょ）
     ///   -skillmap "得点,強化,…"   -stage で、強化の画面を開いて撮る
     ///   -visitor "フォルダ,屋根x"   -phys で、奥の屋根から別のネコを来させる
     ///   -hiss 3                  -phys で、その秒に声を出させる
@@ -408,6 +409,9 @@ namespace Window.EditorTools
                 var net = new HuntNet();
                 net.Load(0, (Arg("-skills") ?? "").Split(','));
                 director.Hunt = new MouseHunt(MouseArt.FromResources("Mouse"), HuntShow.FromResources("Mouse"), net, (uint)Num(Arg("-seed") ?? "1"));
+                // -invite "Wood,Brown,Roof+" は、来る種類を順に決める（+ は2匹いっしょ）
+                foreach (string who in (Arg("-invite") ?? "").Split(',', StringSplitOptions.RemoveEmptyEntries))
+                    director.Hunt.Mouse.Invite((MouseKind)Enum.Parse(typeof(MouseKind), who.TrimEnd('+')), who.EndsWith("+"));
                 director.Hunt.Mouse.Carry((int)Num(Arg("-caught") ?? "0"), 0, 0);
                 director.Hunt.Scored = () => log.Append($" 得点+{director.Hunt.Mouse.LastPoints}（{director.Hunt.Mouse.Kind}、計{net.Points}）");
                 director.Hunt.Mouse.Happened = what => log.Append($" {director.Time:F2}s {what}@x{director.Hunt.Mouse.X:F1}、主役@x{director.Body.X:F1}");

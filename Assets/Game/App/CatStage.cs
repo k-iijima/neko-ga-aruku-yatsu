@@ -323,7 +323,7 @@ namespace Window.App
                 _discIcon = Disc(128, false);
             }
             var old = GUI.color;
-            GUI.color = new Color(1f, 1f, 1f, _director.Motion.Calling ? 0.9f : 0.55f);
+            GUI.color = new Color(1f, 1f, 1f, _director.Motion.Calling ? 0.9f : _director.Hunt != null && _director.Hunt.VoiceHelps ? 0.95f : 0.55f);
             GUI.DrawTexture(HissButton(), _hissIcon);
             // 前足がネズミに届く所まで来たら、跳ぶボタンを濃くする
             GUI.color = new Color(1f, 1f, 1f, _director.Hunt != null && _director.Hunt.InReach(_director.Body, _director.Motion) ? 0.95f : 0.55f);

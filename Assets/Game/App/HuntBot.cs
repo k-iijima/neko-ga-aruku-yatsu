@@ -22,11 +22,12 @@ namespace Window.App
             var mouse = d.Hunt.Mouse;
             bool alert = mouse.Now == Mouse.Act.Listening || mouse.Now == Mouse.Act.Watching;
             _warned = alert ? _warned + dt : 0f;
-            _calm = mouse.Now == Mouse.Act.Nibbling ? _calm + dt : 0f;
+            bool still = mouse.Now == Mouse.Act.Nibbling || mouse.Now == Mouse.Act.Cowering || mouse.Now == Mouse.Act.Frozen;
+            _calm = still ? _calm + dt : 0f;
             d.Creeping = mouse.Present;
             bool stop = _warned > Reaction || (alert && d.Move == 0) || mouse.Now == Mouse.Act.Held || mouse.Now == Mouse.Act.Coming || mouse.Now == Mouse.Act.Fleeing;
-            if (mouse.Now == Mouse.Act.Nibbling && _calm < Reaction && d.Move == 0) stop = true;
-            bool reach = mouse.Now == Mouse.Act.Nibbling && _calm > Reaction && d.Hunt.InReach(d.Body, d.Motion)
+            if (still && _calm < Reaction && d.Move == 0) stop = true;
+            bool reach = still && _calm > Reaction && d.Hunt.InReach(d.Body, d.Motion)
                 && (mouse.X - d.Body.X) * _side < _from;
             d.Move = stop || reach ? 0 : _side;
             return reach && d.Jump();

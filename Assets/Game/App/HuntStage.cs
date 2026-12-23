@@ -43,6 +43,15 @@ namespace Window.App
         {
             int streak = _hunt?.Mouse.Streak ?? 0;
             _hunt = new MouseHunt(_art, _show, _net, seed) { Scored = Save };
+            // 取ったばかりの強化は、次の1匹で味見できるようにする
+            foreach (string id in _net.Fresh)
+            {
+                if (id == "eyeR" + HuntNet.WoodAt) _hunt.Mouse.Invite(MouseKind.Wood);
+                else if (id == "eyeR" + HuntNet.BrownAt) _hunt.Mouse.Invite(MouseKind.Brown);
+                else if (id == "pupilR") _hunt.Mouse.Invite(MouseKind.White);
+                else if (id == "earL2") _hunt.Mouse.Invite(MouseKind.Roof, true);
+            }
+            _net.ClearFresh();
             _hunt.Mouse.Carry(_store.Caught, streak, _store.Escaped);
             Leaving = false;
             _round++;

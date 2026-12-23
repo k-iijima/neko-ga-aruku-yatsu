@@ -1,5 +1,6 @@
 using System;
 using System.Collections.Generic;
+using System.Linq;
 
 namespace Window.Core
 {
@@ -18,16 +19,29 @@ namespace Window.Core
         public bool Scent;                                // 次に来る種類が、出る前に分かる
         public float Sooner = 0f;                         // 次のネズミが早く来る（秒）
         public float Points = 1f;                         // 基礎点の倍率
+        public bool Strong;                               // ドブネズミを、一度で押さえられる
+        public float Warn = 0f;                           // 顔を上げてから、こちらを見るまでが長くなる（秒）
+        public float Savor = 0f;                          // 速さの倍率が下がり始めるのが遅くなる（秒）
+        public bool Slowly;                               // 顔を上げてから見るまでが、スローで見える
+        public bool Wood, Brown;                          // アカネズミ、ドブネズミが来る
+        public int Rare;                                  // その2種類が来やすくなる段階
+        public bool Whites;                               // 白いネズミが来やすい
+        public bool Twins;                                // 2匹いっしょに来ることがある
+        public float Lure = 0f;                           // いないときに鳴くと、早く出てくる（秒）
+        public float Freeze = 0f;                         // 鳴くとすくむ長さ（秒）。0 なら、すくまずに逃げる
     }
 
     /// <summary>
-    /// 強化のネットワーク。猫の顔の形に点が並び、取った点の隣だけを取れる。今は、鼻、口、左右のひげの30点。
+    /// 強化のネットワーク。猫の顔の形に点が並び、取った点の隣だけを取れる。今は、鼻、口、左右のひげ、目、耳の58点。
     /// 位置は、鼻を原点にした図の単位（右と下が正）。値段と伸び幅は仮。
     /// </summary>
     public sealed class HuntNet
     {
-        /// <summary>系統。ひげは、左が忍び（速さ、足音、寄り）、右が跳びつき（距離、速さ、もう一度）で、上から順。</summary>
-        public enum Branch { Nose, Mouth, Creep, Silent, Near, Far, Quick, Again }
+        /// <summary>
+        /// 系統。ひげは、左が忍び（速さ、足音、寄り）、右が跳びつき（距離、速さ、もう一度）で、上から順。
+        /// 目は、左が見切り、右が目利き。耳は、左が呼び寄せ、右が声。
+        /// </summary>
+        public enum Branch { Nose, Mouth, Creep, Silent, Near, Far, Quick, Again, Sight, Rare, Lure, Voice }
 
         public sealed class Node
         {
@@ -38,11 +52,19 @@ namespace Window.Core
             public float X, Y;
             public int Cost;
             public string From;          // つながる元の点（鼻は null）
+            public string Also;          // もう1つのつながる元（目の輪のように、どちらからでも来られる点）。なければ null
         }
 
         static readonly int[] WhiskerCost = { 150, 380, 850, 2200 };
         static readonly float[] WhiskerX = { 225f, 340f, 455f, 580f };
         static readonly float[][] WhiskerY = { new[] { 15f, -15f, -45f, -78f }, new[] { 85f, 85f, 83f, 80f }, new[] { 155f, 180f, 208f, 240f } };
+
+        // 目の輪は、鼻に近い所（0）から両側へ回り、上（5）で会う。瞳は下（1）か上（5）から
+        static readonly int[] RingCost = { 120, 260, 480, 800, 1200, 800, 480, 260 };
+        const int RingTop = 5, PupilCost = 2200;
+        // 耳。内側の付け根から、先（2。大きい点）を通って、外側の付け根へ
+        static readonly float[] EarX = { 165f, 245f, 330f, 405f, 440f }, EarY = { -330f, -398f, -452f, -385f, -290f };
+        static readonly int[] EarCost = { 1600, 2400, 5000, 3600, 4400 };
 
         public static readonly IReadOnlyList<Node> Nodes = Build();
 
@@ -65,6 +87,28 @@ namespace Window.Core
                             Id = $"whisker{s}{line}{i}", Branch = (side < 0 ? Branch.Creep : Branch.Far) + line, Step = i, Big = i == 3,
                             X = side * WhiskerX[i], Y = WhiskerY[line][i], Cost = WhiskerCost[i], From = i == 0 ? "mouth2" + s : $"whisker{s}{line}{i - 1}",
                         });
+                for (int i = 0; i < 8; i++)
+                {
+                    // 内側の下（135度）から、下、外側…の順
+                    double a = Math.PI / 4 * (3 - i);
+                    list.Add(new Node
+                    {
+                        Id = $"eye{s}{i}", Branch = side < 0 ? Branch.Sight : Branch.Rare, Step = i, Cost = RingCost[i],
+                        X = side * (205f + 108f * (float)Math.Cos(a)), Y = -185f + 74f * (float)Math.Sin(a),
+                        From = i == 0 ? "nose" : i <= RingTop ? $"eye{s}{i - 1}" : $"eye{s}{(i + 1) % 8}", Also = i == RingTop ? $"eye{s}{i + 1}" : null,
+                    });
+                }
+                list.Add(new Node
+                {
+                    Id = $"pupil{s}", Branch = side < 0 ? Branch.Sight : Branch.Rare, Step = 8, Big = true, X = side * 205f, Y = -185f, Cost = PupilCost,
+                    From = $"eye{s}1", Also = $"eye{s}{RingTop}",
+                });
+                for (int i = 0; i < 5; i++)
+                    list.Add(new Node
+                    {
+                        Id = $"ear{s}{i}", Branch = side < 0 ? Branch.Lure : Branch.Voice, Step = i, Big = i == 2, X = side * EarX[i], Y = EarY[i], Cost = EarCost[i],
+                        From = i == 0 ? $"eye{s}{RingTop}" : $"ear{s}{i - 1}",
+                    });
             }
             return list;
         }
@@ -76,6 +120,10 @@ namespace Window.Core
         public HuntStats Stats { get; private set; } = new HuntStats();
         public IEnumerable<string> Taken => _taken;
         public int Count => _taken.Count;
+        /// <summary>前に ClearFresh を呼んでから取った点。取った物が、次の周の初めに味見できるようにするため。</summary>
+        public IReadOnlyList<string> Fresh => _fresh;
+        readonly List<string> _fresh = new List<string>();
+        public void ClearFresh() => _fresh.Clear();
 
         public static Node Find(string id)
         {
@@ -85,7 +133,7 @@ namespace Window.Core
 
         public bool Has(string id) => _taken.Contains(id);
         /// <summary>まだ取っておらず、隣まで来ている。</summary>
-        public bool Open(Node n) => !Has(n.Id) && (n.From == null || Has(n.From));
+        public bool Open(Node n) => !Has(n.Id) && (n.From == null || Has(n.From) || (n.Also != null && Has(n.Also)) || Nodes.Any(m => (m.From == n.Id || m.Also == n.Id) && Has(m.Id)));
         public bool CanBuy(Node n) => Open(n) && Points >= n.Cost;
 
         public void Earn(int points) => Points += Math.Max(0, points);
@@ -97,6 +145,7 @@ namespace Window.Core
             if (n == null || !CanBuy(n)) return false;
             Points -= n.Cost;
             _taken.Add(id);
+            _fresh.Add(id);
             Stats = Sum();
             return true;
         }
@@ -109,6 +158,11 @@ namespace Window.Core
             foreach (string id in taken) if (Find(id) != null) _taken.Add(id);
             Stats = Sum();
         }
+
+        /// <summary>右目の輪の中で、アカネズミとドブネズミを呼ぶ点。初めの点と、上の点（どちら回りでも通る）。</summary>
+        public const int WoodAt = 0, BrownAt = RingTop;
+        /// <summary>左目の輪の i 番目が、予兆の点か（そうでなければ、木の実の点）。</summary>
+        public static bool IsWarn(int i) => i % 2 == 0;
 
         HuntStats Sum()
         {
@@ -137,6 +191,25 @@ namespace Window.Core
             s.Snap = Big(Branch.Quick);
             s.Grab = Mouse.GrabReach + 0.03f * Small(Branch.Again);
             s.Second = Big(Branch.Again);
+            s.Strong = Small(Branch.Again) >= 2;
+            // 目の輪: 左は、1つおきに、予兆が長くなる点と、木の実が長くもつ点。右は、2つがネズミを呼び、残りで来やすくなる
+            for (int i = 0; i < 8; i++)
+            {
+                if (Has("eyeL" + i))
+                {
+                    if (IsWarn(i)) s.Warn += 0.06f;
+                    else s.Savor += 0.6f;
+                }
+                if (Has("eyeR" + i) && i != WoodAt && i != BrownAt) s.Rare++;
+            }
+            s.Wood = Has("eyeR" + WoodAt);
+            s.Brown = Has("eyeR" + BrownAt);
+            s.Slowly = Big(Branch.Sight);
+            s.Whites = Big(Branch.Rare);
+            s.Sooner += 0.3f * Small(Branch.Lure);
+            s.Twins = Big(Branch.Lure);
+            s.Lure = (Has("earR0") ? 1f : 0f) + (Has("earR1") ? 0.8f : 0f);
+            s.Freeze = Big(Branch.Voice) ? 1.2f + (Has("earR3") ? 0.5f : 0f) + (Has("earR4") ? 0.5f : 0f) : 0f;
             return s;
         }
     }

@@ -2,8 +2,9 @@ using System;
 
 namespace Window.Core
 {
-    /// <summary>ネズミの種類。塀の上や庭に実在する物。House はハツカネズミ、Roof はクマネズミ、White は白いネズミ（まれ）。</summary>
-    public enum MouseKind { House, Roof, White }
+    /// <summary>ネズミの種類。塀の上や庭に実在する物。House はハツカネズミ、Roof はクマネズミ、White は白いネズミ（まれ）、
+    /// Wood はアカネズミ（見終わると跳ねて場所を変える）、Brown はドブネズミ（大きく、1回目は振りほどく）。</summary>
+    public enum MouseKind { House, Roof, White, Wood, Brown }
 
     /// <summary>
     /// 塀の上に来るネズミ。ネコに背を向けて物を食べ、ときどき顔を上げ（予兆）、立ち上がってこちらを見る。見ている間に動くと逃げる。
@@ -12,8 +13,9 @@ namespace Window.Core
     /// </summary>
     public sealed class Mouse
     {
-        /// <summary>Cowering は、跳びつきをかわした先で、すくんでいる所（強化で、もう一度跳びつけるとき）。</summary>
-        public enum Act { Away, Coming, Nibbling, Listening, Watching, Fleeing, Held, Cowering }
+        /// <summary>Cowering は、跳びつきをかわした先で、すくんでいる所（強化で、もう一度跳びつけるとき）。
+        /// Frozen は、ネコの声ですくんでいる所（強化）。どちらも、動いても逃げない。</summary>
+        public enum Act { Away, Coming, Nibbling, Listening, Watching, Fleeing, Held, Cowering, Frozen }
 
         public const float ComeGap = 1.6f;            // 食べる所の、ネコからの距離（m）。画面の端は、狩りの間は約1.7m 先
         public const float WalkLead = 0.2f;          // ネコが歩いているときに、さらに先へ出る距離（m）
@@ -50,7 +52,13 @@ namespace Window.Core
         const int WhiteFrom = 5;                       // これだけ捕ってから、白いネズミが来る
         const float WhiteChance = 0.05f;
         float _eating;
-        bool _second, _cower;
+        bool _second, _cower, _shrugged, _froze, _voiced;
+        int _away = 1, _hops;
+        float _hop;
+        const float HopLength = 0.28f, HopHeight = 0.05f, LureAfter = 2.2f;
+        const int HopMost = 2;
+        const float TwinChance = 0.35f;
+        readonly System.Collections.Generic.Queue<(MouseKind kind, bool twin)> _invited = new System.Collections.Generic.Queue<(MouseKind, bool)>();
 
         public Mouse(uint seed)
         {
@@ -62,23 +70,39 @@ namespace Window.Core
         public HuntStats Stats = new HuntStats();
         /// <summary>今いる（いなければ、次に来る）ネズミの種類。</summary>
         public MouseKind Kind { get; private set; }
+        /// <summary>2匹いっしょか。2匹目は、同じように動き、一度に捕れる。</summary>
+        public bool Twin { get; private set; }
         /// <summary>今捕れば付く、速さの倍率（1〜3）。食べている木の実の大きさで見せる。</summary>
-        public float Bonus => FullBonus - (FullBonus - 1f) * Math.Max(0f, Math.Min(1f, (_eating - FullSeconds) / (LeastSeconds - FullSeconds)));
+        public float Bonus => FullBonus - (FullBonus - 1f) * Math.Max(0f, Math.Min(1f, (_eating - FullSeconds - Stats.Savor) / (LeastSeconds - FullSeconds)));
         /// <summary>最後に捕ったネズミの得点。</summary>
         public int LastPoints { get; private set; }
 
-        public static int Worth(MouseKind kind) => kind == MouseKind.White ? 500 : kind == MouseKind.Roof ? 30 : 10;
+        public static int Worth(MouseKind kind) => kind == MouseKind.White ? 500 : kind == MouseKind.Brown ? 100 : kind == MouseKind.Wood ? 60 : kind == MouseKind.Roof ? 30 : 10;
         /// <summary>種類ごとの、顔を上げてから見るまでの長さ、見られて動いても許す時間、見ている長さの違い（秒）。</summary>
-        float KindWarn => Kind == MouseKind.House ? 0.12f : Kind == MouseKind.White ? -0.08f : 0f;
+        float KindWarn => Kind == MouseKind.House ? 0.12f : Kind == MouseKind.White ? -0.08f : Kind == MouseKind.Wood ? -0.05f : 0f;
         float KindGrace => Kind == MouseKind.House ? 0.05f : Kind == MouseKind.White ? -0.05f : 0f;
-        float KindWatch => Kind == MouseKind.House ? 0.8f : Kind == MouseKind.White ? 1.2f : 1f;
+        float KindWatch => Kind == MouseKind.House ? 0.8f : Kind == MouseKind.White ? 1.2f : Kind == MouseKind.Wood ? 0.7f : 1f;
 
         /// <summary>次に来る種類を決める。初めの2匹は、捕りやすいハツカネズミ。</summary>
         void Choose()
         {
+            if (_invited.Count > 0)
+            {
+                (Kind, Twin) = _invited.Dequeue();
+                return;
+            }
+            // 上から順に、まれな種類の分を取っていき、残りをハツカネズミとクマネズミで分ける
             float r = Between(0f, 1f), house = Math.Max(0.4f, 0.8f - 0.02f * Caught);
-            Kind = Caught < 2 ? MouseKind.House : Caught >= WhiteFrom && r > 1f - WhiteChance ? MouseKind.White : r < house ? MouseKind.House : MouseKind.Roof;
+            float white = Caught >= WhiteFrom ? WhiteChance + (Stats.Whites ? 0.10f : 0f) : 0f;
+            float brown = Stats.Brown ? 0.10f + 0.02f * Stats.Rare : 0f, wood = Stats.Wood ? 0.16f + 0.03f * Stats.Rare : 0f;
+            float rest = 1f - white - brown - wood;
+            Kind = Caught < 2 ? MouseKind.House : r > 1f - white ? MouseKind.White : r > 1f - white - brown ? MouseKind.Brown : r > rest ? MouseKind.Wood
+                : r < house * rest ? MouseKind.House : MouseKind.Roof;
+            Twin = Stats.Twins && Kind != MouseKind.White && Kind != MouseKind.Brown && Between(0f, 1f) < TwinChance;
         }
+
+        /// <summary>次に来る種類を決めておく（取ったばかりの強化を、すぐ味見できるように）。Carry か、次に種類を決める時から効く。</summary>
+        public void Invite(MouseKind kind, bool twin = false) => _invited.Enqueue((kind, twin));
 
         public Act Now { get; private set; }
         /// <summary>今の様子になってからの秒数。</summary>
@@ -100,7 +124,13 @@ namespace Window.Core
 
         public bool Present => Now != Act.Away;
         /// <summary>塀の上に落ち着いていて、狙える。</summary>
-        public bool Settled => Now == Act.Nibbling || Now == Act.Listening || Now == Act.Watching || Now == Act.Cowering;
+        public bool Settled => Now == Act.Nibbling || Now == Act.Listening || Now == Act.Watching || Now == Act.Cowering || Now == Act.Frozen;
+        /// <summary>ネコから見て、どちら側にいるか（右 1、左 -1）。</summary>
+        public int Away => _away;
+        /// <summary>塀の上で、跳ねて場所を移っている。</summary>
+        public bool Hopping => Now == Act.Coming && _hop > 0f;
+        /// <summary>鳴けば、まだすくむ（1匹につき1回）。</summary>
+        public bool CanFreeze => !_froze && _react < 0f;
         /// <summary>ネコが、このネズミへ跳んでいる最中か。</summary>
         public bool Hunted => _react >= 0f;
         /// <summary>用心深さ（0〜1）。</summary>
@@ -132,7 +162,7 @@ namespace Window.Core
         public void Pounced(bool aimed)
         {
             if (!Settled || _react >= 0f) return;
-            bool late = Now == Act.Nibbling || Now == Act.Cowering || Stats.Snap;     // 気づいても間に合わない
+            bool late = Now == Act.Nibbling || Now == Act.Cowering || Now == Act.Frozen || Stats.Snap;     // 気づいても間に合わない
             _react = late ? (aimed ? ReactEating : ReactMissed) : Now == Act.Watching ? ReactWatching : ReactListening;
         }
 
@@ -140,19 +170,59 @@ namespace Window.Core
         public bool Grab(float pawX)
         {
             if (!Settled || Math.Abs(X - pawX) > Stats.Grab) return false;
-            Caught++;
-            Streak++;
-            LastPoints = (int)Math.Round(Worth(Kind) * Stats.Points * Bonus * Math.Min(StreakMost, 1f + StreakBonus * (Streak - 1)));
+            if (Kind == MouseKind.Brown && !Stats.Strong && !_shrugged)
+            {
+                // 大きいので、1回目は振りほどいて少し先へ逃げ、向き直る。そこへもう一度跳びつけば捕れる
+                _shrugged = true;
+                Flee(_away, null);
+                _cower = true;
+                Happened?.Invoke("ネズミが振りほどいた");
+                return false;
+            }
+            LastPoints = 0;
+            for (int i = 0; i < (Twin ? 2 : 1); i++)
+            {
+                Caught++;
+                Streak++;
+                LastPoints += (int)Math.Round(Worth(Kind) * Stats.Points * Bonus * Math.Min(StreakMost, 1f + StreakBonus * (Streak - 1)));
+            }
             _react = -1f;
             Begin(Act.Held, HoldSeconds);
             Happened?.Invoke("ネズミを捕った");
             return true;
         }
 
-        /// <summary>大きな声がした。</summary>
-        public void Startle(float catX)
+        /// <summary>
+        /// ネコの声がした。聞こえている間、毎回呼ぶ。begins は、その声の最初の1回。
+        /// ふだんは逃げる。強化があれば、1匹につき1回だけすくみ（声が終わってから Stats.Freeze 秒）、2回目からは顔を上げるだけ。
+        /// いない間なら、強化があれば早く出てくる。
+        /// </summary>
+        public void Hear(float catX, bool begins)
         {
-            if (Settled || Now == Act.Coming) Flee(X >= catX ? 1 : -1, "声で逃げた");
+            if (Now == Act.Away)
+            {
+                if (Stats.Lure > 0f) _wait = Math.Min(_wait, Time + Math.Max(0.3f, LureAfter - Stats.Lure));
+                return;
+            }
+            if (!Settled && Now != Act.Coming) return;
+            if (Stats.Freeze <= 0f)
+            {
+                Flee(X >= catX ? 1 : -1, "声で逃げた");
+                return;
+            }
+            if (!Settled || _react >= 0f) return;
+            if (begins)
+            {
+                _voiced = !_froze;
+                _froze = true;
+                if (_voiced)
+                {
+                    Begin(Act.Frozen);
+                    Happened?.Invoke("ネズミがすくんだ");
+                }
+                else if (Now == Act.Nibbling) Begin(Act.Listening, ListenSeconds + KindWarn + Stats.Warn);
+            }
+            else if (_voiced && Now == Act.Frozen) Time = 0f;
         }
 
         void Flee(int side, string why)
@@ -176,7 +246,7 @@ namespace Window.Core
         {
             Time += dt;
             float gap = Math.Abs(X - cat.X);
-            int away = X >= cat.X ? 1 : -1;
+            int away = _away = X >= cat.X ? 1 : -1;
             if (Settled)
             {
                 if (_react >= 0f)
@@ -201,7 +271,7 @@ namespace Window.Core
                 else
                 {
                     _bored = cat.Resting ? _bored + dt : 0f;
-                    if (Now != Act.Cowering && cat.Moving && gap < Stats.TooClose) { Flee(away, "近すぎて逃げた"); return; }
+                    if (Now != Act.Cowering && Now != Act.Frozen && cat.Moving && gap < Stats.TooClose) { Flee(away, "近すぎて逃げた"); return; }
                     if (cat.Crowded || gap > LostGap || _bored > Bored) { Flee(away, null); return; }
                 }
             }
@@ -219,12 +289,13 @@ namespace Window.Core
                     float left = Math.Abs(_spotX - X), step = Math.Min(left, Math.Min(ComeSpeed, 0.15f + left * 8f) * dt);
                     X += Facing * step;
                     Ran += step;
+                    if (_hop > 0f) Y += HopHeight * (float)Math.Sin(Math.PI * Math.Min(1f, left / _hop));
                     if (left < 0.004f) Begin(Act.Nibbling, Between(1.9f, 2.6f) - 0.6f * Wary);
                     break;
                 case Act.Nibbling:
                     // ふつうに歩いて近づくと、足音で早く顔を上げる
                     bool heard = cat.Moving && !cat.Creeping && gap < Stats.Hear && Time > 0.5f;
-                    if (_react < 0f && (heard || Time >= _length)) Begin(Act.Listening, ListenSeconds + KindWarn - ListenLess * Wary);
+                    if (_react < 0f && (heard || Time >= _length)) Begin(Act.Listening, ListenSeconds + KindWarn + Stats.Warn - ListenLess * Wary);
                     break;
                 case Act.Listening:
                     if (Time < _length) break;
@@ -242,10 +313,25 @@ namespace Window.Core
                     }
                     if (Time < _length) break;
                     Facing = away;
+                    if (Kind == MouseKind.Wood && _hops < HopMost && Flat(terrain, X, away, HopLength + 0.1f) && X + away * HopLength > minX - 0.8f && X + away * HopLength < maxX + 0.8f)
+                    {
+                        // 跳ねて、少し先へ移る
+                        _hops++;
+                        _spotX = X + away * HopLength;
+                        _hop = HopLength;
+                        Begin(Act.Coming);
+                        Time = ClimbSeconds;
+                        break;
+                    }
                     Begin(Act.Nibbling, Between(1.3f, 2.8f) - 0.7f * Wary * Between(0.4f, 1f));
                     break;
                 case Act.Cowering:
                     if (_react < 0f && Time > CowerSeconds) Flee(away, "跳びつきをかわした");
+                    break;
+                case Act.Frozen:
+                    if (_react >= 0f || Time < Stats.Freeze) break;
+                    Facing = away;
+                    Begin(Act.Nibbling, Between(1.3f, 2.2f));
                     break;
                 case Act.Held:
                     if (Time >= HoldSeconds || (Time > HoldLeast && cat.Moving && cat.Steady)) Flee(cat.Facing, null);
@@ -286,14 +372,23 @@ namespace Window.Core
             Choose();
         }
 
+        /// <summary>x から side の向きに length だけ、同じ高さの面が続くか。</summary>
+        static bool Flat(TerrainGrid terrain, float x, int side, float length, float y)
+        {
+            for (float d = 0f; d <= length; d += 0.04f)
+                if (Math.Abs(terrain.GroundBelow(x + side * d, y + CatBody.Height) - y) > Level) return false;
+            return true;
+        }
+
+        bool Flat(TerrainGrid terrain, float x, int side, float length) => Flat(terrain, x, side, length, Y);
+
         /// <summary>ネコの向いている先の、同じ高さが続く所に出る。なければ false（少し後でまた探す）。</summary>
         bool Come(in Prowler cat, TerrainGrid terrain, float minX, float maxX)
         {
             int side = cat.Facing;
             float reach = ComeGap + (cat.Moving ? WalkLead : 0f), spot = cat.X + side * reach;
             if (spot < minX - 0.8f || spot > maxX + 0.8f) return false;
-            for (float d = 0f; d <= reach + 0.2f; d += 0.04f)
-                if (Math.Abs(terrain.GroundBelow(cat.X + side * d, cat.Y + CatBody.Height) - cat.Y) > Level) return false;
+            if (!Flat(terrain, cat.X, side, reach + (Twin ? 0.35f : 0.2f), cat.Y)) return false;
             _spotX = spot;
             X = spot - side * ComeRun;
             Y = terrain.GroundBelow(X, cat.Y + 0.1f) - Below;
@@ -301,7 +396,10 @@ namespace Window.Core
             Facing = side;
             _react = -1f;
             _bored = _eating = 0f;
-            _second = _cower = false;
+            _away = side;
+            _second = _cower = _shrugged = _froze = _voiced = false;
+            _hops = 0;
+            _hop = 0f;
             Begin(Act.Coming);
             Happened?.Invoke("ネズミが来た");
             return true;
