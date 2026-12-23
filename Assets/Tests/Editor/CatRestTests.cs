@@ -75,8 +75,8 @@ namespace Window.Tests
             {
                 b.Step(t, Dt, 0f, 0f);
                 m.Advance(b, Dt);
-                if (m.Seated) Assert.AreEqual(CatClip.Rise, m.Clip);
-                rose = s;
+                if (m.Clip == CatClip.Rise) rose += Dt;
+                else if (m.Seated) Assert.AreEqual(CatClip.Sit, m.Clip);
             }
             Assert.AreEqual(1f, rose, 0.1f);
             Assert.AreEqual(CatClip.Walk, m.Clip);
@@ -84,7 +84,44 @@ namespace Window.Tests
         }
 
         [Test]
-        public void RisingPartWayThroughSittingDownTakesLessTime()
+        public void PressedWhileLookingAroundFacesForwardBeforeStanding()
+        {
+            // 立つ絵は、座っている絵の最初の姿勢から始まる。途中の姿勢から替えると、顔としっぽが跳ぶ
+            foreach (float wait in new[] { 0.5f, 2f, 3.5f, 5f })
+            {
+                var t = Ground(x => 1f);
+                var b = new CatBody(t, 3f, 2f);
+                var m = SittingMotion();
+                m.WashSeconds = 0f;
+                for (float s = 0f; s < 40f && m.Clip != CatClip.Sit; s += Dt)
+                {
+                    b.Step(t, Dt, 0f, 0f);
+                    m.Advance(b, Dt);
+                }
+                for (float s = 0f; s < wait; s += Dt)
+                {
+                    b.Step(t, Dt, 0f, 0f);
+                    m.Advance(b, Dt);
+                }
+                Assert.IsTrue(m.BeginRise());
+                Assert.IsFalse(m.BeginRise());
+                float last = m.Time, took = 0f;
+                Assert.LessOrEqual(last, m.SitLoopSeconds);
+                while (m.Clip == CatClip.Sit && took < 3f)
+                {
+                    last = m.Time;
+                    b.Step(t, Dt, 0f, 0f);
+                    m.Advance(b, Dt);
+                    took += Dt;
+                }
+                Assert.AreEqual(CatClip.Rise, m.Clip);
+                Assert.Less(last, 0.1f);
+                Assert.Less(took, 0.5f);       // 待たせすぎない
+            }
+        }
+
+        [Test]
+        public void PressedWhileSittingDownRetracesTheSameClipBackToStanding()
         {
             var t = Ground(x => 1f);
             var b = new CatBody(t, 3f, 2f);
@@ -100,14 +137,23 @@ namespace Window.Tests
                 m.Advance(b, Dt);
             }
             Assert.IsTrue(m.BeginRise());
-            float rose = 0f;
+            Assert.IsFalse(m.BeginRise());
+            float rose = 0f, last = m.Time;
             for (float s = 0f; s < 3f && m.Seated; s += Dt)
             {
                 b.Step(t, Dt, 0f, 0f);
                 m.Advance(b, Dt);
                 rose = s;
+                if (!m.Seated) break;
+                // 立つ絵の途中へ跳ばず、座る絵を1コマずつ戻る
+                Assert.AreEqual(CatClip.SitDown, m.Clip);
+                Assert.LessOrEqual(m.Time, last);
+                Assert.Less(last - m.Time, 0.05f);
+                last = m.Time;
             }
-            Assert.AreEqual(1f / 3f, rose, 0.1f);       // 3分の1まで腰を下ろしていたので、立つ動きも3分の1だけ
+            Assert.AreEqual(CatClip.Walk, m.Clip);
+            Assert.Less(last, 0.05f);
+            Assert.Less(rose, 0.5f);
         }
 
         [Test]

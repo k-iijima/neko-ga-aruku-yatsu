@@ -4,6 +4,7 @@
   "references": [
     "Window.Core",
     "Window.View",
+    "Window.App",
     "UnityEngine.TestRunner",
     "UnityEditor.TestRunner"
   ],

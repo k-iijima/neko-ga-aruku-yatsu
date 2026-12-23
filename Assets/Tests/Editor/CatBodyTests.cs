@@ -807,19 +807,20 @@ namespace Window.Tests
         public void ManeuverEndsEarlyOnceSettledIfThePlayerPushesOn()
         {
             // 通り道の後ろ 4割は、着地して立っているだけ。進む入力があれば、そこで終えて歩き出す。なければ最後まで見せる
-            CatPath Settling()
+            CatPath Settling(float standFrom = 0f)
             {
                 var p = BoundPath();
                 for (int i = 0; i < p.U.Length; i++) p.U[i] = p.V[i] = System.Math.Min(1f, i / (float)(p.U.Length - 1) / 0.6f);
                 p.AirTo = 0.55f;
+                p.StandFrom = standFrom;
                 p.Lift = null;
                 return p;
             }
-            float Seconds(float speed)
+            float Seconds(float speed, float standFrom = 0f)
             {
                 var t = Ground(x => 1f);
                 var b = new CatBody(t, 3f, 2f);
-                Assert.IsTrue(b.Begin(CatManeuver.JumpOver, Settling(), 3.8f, 1f));
+                Assert.IsTrue(b.Begin(CatManeuver.JumpOver, Settling(standFrom), 3.8f, 1f));
                 float s = 0f;
                 for (; s < 3f && b.Maneuver != CatManeuver.None; s += Dt) b.Step(t, Dt, speed, 0f);
                 Assert.AreEqual(3.8f, b.X, 0.01f);
@@ -827,6 +828,8 @@ namespace Window.Tests
             }
             float waiting = Seconds(0f), pushing = Seconds(0.5f);
             Assert.AreEqual(0.6f, pushing / waiting, 0.05f);
+            // 後ろ足が着くのが遅い動きは、足がそろう所まで待つ
+            Assert.AreEqual(0.9f, Seconds(0.5f, 0.9f) / waiting, 0.05f);
         }
 
         // 絵を場面の点に固定して置く動きの、確認用の通り道。U は体の横位置そのもの

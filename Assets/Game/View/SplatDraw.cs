@@ -70,6 +70,9 @@ namespace Window.View
         public Color Tint;
         public bool Flat;
         public Vector3 Origin, U, V;
+        /// <summary>変形して描くときの網の目と、体の部分の分け方（PoseBlend が作る）。null なら、ふつうの板。</summary>
+        public Mesh Skin;
+        public Vector4[] SkinBones, SkinRadii;
     }
 
     /// <summary>
@@ -95,6 +98,8 @@ namespace Window.View
         static readonly int SpriteU = Shader.PropertyToID("_SpriteU");
         static readonly int SpriteV = Shader.PropertyToID("_SpriteV");
         static readonly int Tint = Shader.PropertyToID("_Tint");
+        static readonly int SkinBones = Shader.PropertyToID("_SkinBones");
+        static readonly int SkinRadii = Shader.PropertyToID("_SkinRadii");
         static readonly int State = Shader.PropertyToID("_State");
         static readonly int Now = Shader.PropertyToID("_Now");
         static readonly int BreakPush = Shader.PropertyToID("_BreakPush");
@@ -366,6 +371,13 @@ namespace Window.View
             SpriteBlock.SetVector(SpriteU, s.Flat ? s.U : new Vector3(s.Size.x, 0f, 0f));
             SpriteBlock.SetVector(SpriteV, s.Flat ? s.V : new Vector3(0f, s.Size.y, 0f));
             SpriteBlock.SetColor(Tint, s.Tint);
+            if (s.Skin != null)
+            {
+                SpriteBlock.SetVectorArray(SkinBones, s.SkinBones);
+                SpriteBlock.SetVectorArray(SkinRadii, s.SkinRadii);
+                cmd.DrawMesh(s.Skin, Matrix4x4.identity, material, 0, 1, SpriteBlock);
+                return;
+            }
             cmd.DrawProcedural(Matrix4x4.identity, material, 0, MeshTopology.Triangles, 6, 1, SpriteBlock);
         }
     }

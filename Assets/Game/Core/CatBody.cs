@@ -57,6 +57,11 @@ namespace Window.Core
         /// 動きをここから始める。
         /// </summary>
         public float CatchAt;
+        /// <summary>
+        /// 進む入力があっても、ここまでは動きを終えない（進み具合 0〜1）。体の位置が決まるのが、前足だけ着いて後ろ足がまだ
+        /// 空中にある時なら、足がそろう所を入れる。0 なら、体の位置が決まったらすぐ歩き出せる。
+        /// </summary>
+        public float StandFrom;
 
         public float LiftAt(float progress)
         {
@@ -248,7 +253,7 @@ namespace Window.Core
             int n = path.U.Length, settle = n - 1;
             while (settle > 0 && Math.Abs(path.U[settle - 1] - path.U[n - 1]) < 0.01f && Math.Abs(path.V[settle - 1] - path.V[n - 1]) < 0.01f
                 && Math.Abs(path.LiftAt((settle - 1) / (float)(n - 1))) < 0.005f) settle--;
-            _settle = Math.Max(path.AirTo, settle / (float)(n - 1));
+            _settle = Math.Max(Math.Max(path.AirTo, path.StandFrom), settle / (float)(n - 1));
             Grounded = false;
             Squeezing = false;
         }

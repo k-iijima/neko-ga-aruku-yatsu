@@ -15,11 +15,10 @@ namespace Window.App
         public const float Step = 1f / 120f;          // 物理を進める刻み（秒）
         const float ShadowLift = 1.5f;
         const float FootSink = 0.012f;
-        internal const float FootBack = 0.05f;        // 塀の線から、ネコの板まで（m）
+        public const float FootBack = 0.05f;        // 塀の線から、ネコの板まで（m）
         const float SitPace = 1.2f, RisePace = 1.15f, LiePace = 1.4f, LieRisePace = 1.3f, CurlPace = 1.15f, StretchPace = 1.4f;
         // しっぽを垂らした絵を描く奥行き。塀の線より、これだけ手前（m）。塀の手前の面の粒は、線の 3〜15cm 手前に散らばっている
         const float FrontGap = 0.22f;
-        const float SeatDissolve = 0.24f;             // 座った姿と寝そべる絵を入れ替える秒数。しっぽの置き方が違うので、ゆっくり重ねる
         const float TailDissolve = 0.1f;              // 寝そべった姿から立つとき。揺れているしっぽの位置が、立つ絵の最初と違う
         const float PhaseSlack = 0.06f;               // 歩きの姿勢が、動きの最初の姿勢に「合っている」とみなす幅（1周を 1 として）
         const float Dissolve = 0.08f;                 // 動きを切り替えるとき、前の絵と重ねる秒数
@@ -58,6 +57,22 @@ namespace Window.App
         public System.Action<CatClip> ClipChanged;
         /// <summary>奥から跳び乗ってくる別のネコ（試作）。なければ null。</summary>
         public CatVisitor Visitor;
+        /// <summary>主役の絵を、最後にどこへ置いたか（記録用。つなぎ目のずれを tools/seam_check.py で測る）。</summary>
+        public struct Placed
+        {
+            public CatClip Clip;
+            public int Frame;
+            public Texture2D Texture, Under;     // 今の絵と、重ねて消していく前の絵（なければ null）
+            public Vector2 At, Size, UnderAt, UnderSize;
+            public float Alpha, UnderAlpha;
+        }
+        public Placed Last { get; private set; }
+        /// <summary>動きのつなぎ目で、体の形ごと動かす。</summary>
+        public PoseBlend Pose { get; } = new PoseBlend();
+        // 前の姿勢から次の姿勢へ動かす秒数。振り向く、威嚇する、跳ぶは、姿勢が合うのを待って始まり、すぐ大きく形が変わる。
+        // 長くつなぐと、正面を向いた顔に前の横顔が残るので、短くする
+        const float PoseSeconds = 0.25f, PoseTurnSeconds = 0.1f, PoseJumpSeconds = 0.15f;
+        const float PoseClimbSeconds = 0.4f;          // よじ登った後。立つ所が絵と約11cm 違うので、ゆっくり前へ出る
         /// <summary>座っていると来るチョウ。</summary>
         public ButterflyVisit Butterfly { get; }
 
@@ -67,6 +82,7 @@ namespace Window.App
         readonly Settings _s;
         readonly CatPath _up, _down, _over, _scramble, _slip;
         int _slipped;                                 // 届かずに落ちた向き。その向きを押し続けている間は、くり返し跳びつかない
+        const float SlipStand = 0.93f;                // 届かずに落ちる絵の中で、後ろ足も着いて顔を上げる所。絵を作り直したら、拾い直す
         const float PawShort = 0.12f;                 // 届かずに落ちるとき、前足の先が面の上端にどれだけ足りないか（m）
         readonly float _centreHeight;
         float _leftover, _centreUp, _centreX, _shiftVelocity, _shiftVelocityX, _followX = -1f, _cameraX, _look = 1f, _standPhase;
@@ -96,6 +112,7 @@ namespace Window.App
             _over = clips[CatClip.JumpOver].Path(settings.Mpp);
             _scramble = clips[CatClip.Scramble].Path(settings.Mpp);
             _slip = clips[CatClip.Slip].Path(settings.Mpp);
+            _slip.StandFrom = SlipStand;
             // 歩くときの重心の高さ。空中の動きは、重心がこの高さに来るように置く
             _centreHeight = clips[CatClip.Walk].Meta.cy * clips[CatClip.Walk].Mpp(settings.Mpp);
             Body = new CatBody(terrain, settings.Start.x + settings.CatOffset, settings.Start.y + 3f);
@@ -110,6 +127,8 @@ namespace Window.App
                 WalkLoopSeconds = clips[CatClip.Walk].Frames.Count / clips[CatClip.Walk].Fps,
             };
             foreach (var (clip, _) in CatClips.Names) Motion.WalkEntry[(int)clip] = clips[clip].Meta.exit_phase;
+            // 座る絵から歩きに戻るのは、逆にたどって最初のコマに戻ったとき
+            Motion.WalkEntry[(int)CatClip.SitDown] = clips[CatClip.SitDown].Meta.enter_phase;
             // 止まっている間の仕草。座るのと立つのは、動画より少し速く回す（実物は、座るのに 1〜1.5秒、立つのに約1秒）
             Motion.SitDownSeconds = clips[CatClip.SitDown].Meta.duration / SitPace;
             Motion.RiseSeconds = clips[CatClip.Rise].Meta.duration / RisePace;
@@ -407,22 +426,26 @@ namespace Window.App
             bool front = frame >= clip.Meta.front_from && frame < clip.Meta.front_from + clip.Meta.front_count;
             // 板を、塀の手前の面より奥（ふだん）か、手前（front）に立てる。手前に立てるときは、奥に立てたときと画面の同じ所に
             // 同じ大きさで写るように、目の位置を中心に縮めて寄せる。こうすると、奥と手前を入れ替えても絵が動かない
+            Vector3 Stand(Vector2 p, float back, bool near)
+            {
+                var q = new Vector3(p.x, p.y - FootSink, lineZ + FootBack + back);
+                Vector3 eye = CameraPosition;
+                return near ? eye + (q - eye) * ((lineZ - FrontGap + back - eye.z) / (q.z - eye.z)) : q;
+            }
             SplatSprite Board(Texture2D texture, Vector2 at, Vector2 boardSize, float alpha, float back, bool near)
             {
                 var tint = new Color(lit, lit, lit, alpha);
-                var position = new Vector3(at.x, at.y - FootSink, lineZ + FootBack + back);
-                if (!near) return new SplatSprite { Texture = texture, Tint = tint, Size = boardSize, Position = position };
-                Vector3 eye = CameraPosition;
-                float z = lineZ - FrontGap + back, k = (z - eye.z) / (position.z - eye.z);
-                Vector3 Pull(Vector3 p) => eye + (p - eye) * k;
-                var corner = Pull(position - new Vector3(boardSize.x * 0.5f, 0f, 0f));
+                if (!near) return new SplatSprite { Texture = texture, Tint = tint, Size = boardSize, Position = Stand(at, back, false) };
+                var corner = Stand(at - new Vector2(boardSize.x * 0.5f, 0f), back, true);
                 return new SplatSprite
                 {
-                    Texture = texture, Tint = tint, Flat = true, Origin = corner, Position = new Vector3(0f, 0f, z),
-                    U = Pull(position + new Vector3(boardSize.x * 0.5f, 0f, 0f)) - corner,
-                    V = Pull(position + new Vector3(-boardSize.x * 0.5f, boardSize.y, 0f)) - corner,
+                    Texture = texture, Tint = tint, Flat = true, Origin = corner, Position = new Vector3(0f, 0f, corner.z),
+                    U = Stand(at + new Vector2(boardSize.x * 0.5f, 0f), back, true) - corner,
+                    V = Stand(at + new Vector2(-boardSize.x * 0.5f, boardSize.y), back, true) - corner,
                 };
             }
+            bool changed = false, carry = false;
+            float poseSeconds = PoseSeconds;
             if ((Motion.Clip != _shown || size.x * _shownSize.x < 0f) && _shownTex != null)
             {
                 _fadeTex = _shownTex;
@@ -432,9 +455,8 @@ namespace Window.App
                 _fadeFront = _shownFront;
                 _fadeStart = Time;
                 bool Sitting(CatClip c) => c == CatClip.Sit || c == CatClip.Rise || c == CatClip.Wash || c == CatClip.Poke;
-                // 寝そべる絵の頭は、座ったまま動かないコマなので、ゆっくり重ねられる。立つ絵はすぐ動き出すので、短く重ねる
-                _fadeSeconds = Motion.Clip == CatClip.LieDown ? SeatDissolve
-                    : Motion.Clip == CatClip.LieRise || (_shown == CatClip.LieDown && Sitting(Motion.Clip)) ? TailDissolve : Dissolve;
+                // 体の点がない絵（寝そべる、寝る、空中）との間は、短く重ねて溶かす
+                _fadeSeconds = Motion.Clip == CatClip.LieRise || (_shown == CatClip.LieDown && Sitting(Motion.Clip)) ? TailDissolve : Dissolve;
                 // 足が着いたまま切り替わるときは、前の絵をその場に残す（着いた足は動かない）。跳ぶ・落ちるへの切り替えは、
                 // 体ごと動くので、前の絵も体に付いていかせる。段を使う動き（降りる、跳び乗るなど）は、歩きながら始まり、
                 // 歩きながら終わる。前の絵をその場に残すと、進んだ分だけ二重に見えるので、これも体に付いていかせる
@@ -448,14 +470,23 @@ namespace Window.App
                 // 歩きと、止まっている間の絵は、同じ姿勢に合わせてある（tools/pose_fit.py）。重ねると、頭やしっぽの数mm の
                 // 違いが二重に見えるので、重ねずに入れ替える
                 bool Standing(CatClip c) => c == CatClip.Walk || c == CatClip.Idle;
-                if (Standing(_shown) && Standing(Motion.Clip) && size.x * _shownSize.x > 0f) _fadeStart = -1f;
+                bool still = Standing(_shown) && Standing(Motion.Clip) && size.x * _shownSize.x > 0f;
+                if (still) _fadeStart = -1f;
                 // 寝そべる絵の最後のコマと、寝そべっている絵の始めのコマは、同じ絵
                 if (_shown == CatClip.LieDown && Motion.Clip == CatClip.Lie) _fadeStart = -1f;
                 // 丸まる絵は寝そべっている絵の最初のコマから始まり、寝ている絵は丸まる絵の最後のコマから始まる
                 if ((_shown == CatClip.Lie && Motion.Clip == CatClip.Curl) || (_shown == CatClip.Curl && Motion.Clip == CatClip.Sleep)) _fadeStart = -1f;
                 // 立つ絵（伸びをして立つ、寝そべった姿から立つ）の最後のコマは、歩きの絵そのもの（tools/wake_walk.py）
                 if ((_shown == CatClip.Stretch || _shown == CatClip.LieRise) && Motion.Clip == CatClip.Walk) _fadeStart = -1f;
+                changed = _fadeStart >= 0f || still;
+                carry = !_fadeStays;
+                if (Motion.Clip == CatClip.Turn || Motion.Clip == CatClip.Hiss) poseSeconds = PoseTurnSeconds;
+                else if (Carried(Motion.Clip)) poseSeconds = PoseJumpSeconds;
+                else if (_shown == CatClip.Scramble) poseSeconds = PoseClimbSeconds;
             }
+            // 体の各部の位置が分かっている絵どうしなら、重ねて溶かす代わりに、前の姿勢から次の姿勢へ形ごと動かす
+            bool posing = Pose.Next(clip, frame, tex, foot, size, new Vector2(Body.X, Body.Y), Time, changed, carry, poseSeconds);
+            if (posing) _fadeStart = -1f;
             _shown = Motion.Clip;
             _shownFront = front;
             _shownTex = tex;
@@ -463,12 +494,19 @@ namespace Window.App
             _shownSize = size;
             _shownAt = foot;
             float fade = _fadeStart >= 0f ? (Time - _fadeStart) / _fadeSeconds : 1f;
+            var placed = new Placed { Clip = Motion.Clip, Frame = frame, Texture = tex, At = foot, Size = size, Alpha = Mathf.Clamp01(2f * fade) };
             if (fade < 1f)
             {
                 Vector2 at = _fadeStays ? _fadeAt : new Vector2(Body.X, Body.Y) + _fadeOffset;
-                sprites.Add(Board(_fadeTex, at, _fadeSize, Mathf.Clamp01(2f - 2f * fade), 0.001f, _fadeFront));
+                placed.Under = _fadeTex;
+                placed.UnderAt = at;
+                placed.UnderSize = _fadeSize;
+                placed.UnderAlpha = Mathf.Clamp01(2f - 2f * fade);
+                sprites.Add(Board(_fadeTex, at, _fadeSize, placed.UnderAlpha, 0.001f, _fadeFront));
             }
-            sprites.Add(Board(tex, foot, size, Mathf.Clamp01(2f * fade), 0f, front));
+            Last = placed;
+            if (posing) Pose.Sprites(sprites, (p, under) => Stand(p, under ? 0.001f : 0f, under ? _fadeFront : front), lit);
+            else sprites.Add(Board(tex, foot, size, placed.Alpha, 0f, front));
             Butterfly.Sprites(sprites, _s.ToSun, lit);
             if (_stuckShown > 0.01f)
             {

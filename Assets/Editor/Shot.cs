@@ -42,6 +42,8 @@ namespace Window.EditorTools
     ///   -visitor "フォルダ,屋根x"   -phys で、奥の屋根から別のネコを来させる
     ///   -hiss 3                  -phys で、その秒に声を出させる
     ///   -from 28                 -phys で、その秒までは進めるだけで、絵を書き出さない（長く止まった後の仕草を撮るとき）
+    ///   -trace ファイル          -phys で、景色を描かずに、主役の絵の置き場所だけを全コマ書き出す（tools/seam_check.py が読む）
+    ///   -seams 0.4               -phys で、動きが切り替わってからその秒数だけを書き出す（つなぎ目を1コマずつ見る）
     ///   -wires 1                 -phys で、描き足す電線を描く
     ///   -grain 0.5               -phys で、塀の肌の模様を重ねる（値は強さ）
     ///   -follow 0.4              写す範囲を、ネコの上下に合わせてずらす。値は、ネコの体の中心を置く画面の高さ（下から 0〜1）。
@@ -310,6 +312,7 @@ namespace Window.EditorTools
             {
                 var t = new Texture2D(2, 2, TextureFormat.RGBA32, false, true) { filterMode = FilterMode.Bilinear, wrapMode = TextureWrapMode.Clamp };
                 t.LoadImage(File.ReadAllBytes(f));
+                t.name = $"{Path.GetFileName(folder)}/{Path.GetFileName(f)}";
                 clip.Frames.Add(t);
             }
             clip.Meta = JsonUtility.FromJson<CatClipMeta>(File.ReadAllText(folder + "/meta.json"));
@@ -393,7 +396,10 @@ namespace Window.EditorTools
             int stuck = 0;
             var rival = RivalCat.Act.Waiting;
             float saveFrom = Num(Arg("-from") ?? "0");
+            var seamClip = CatClip.Walk;
+            float seamAt = -99f;
             var sprites = new List<SplatSprite>();
+            var trace = Arg("-trace") != null ? new System.Text.StringBuilder("t,clip,frame,tex,x,y,w,h,a,utex,ux,uy,uw,uh,ua,bodyx,bodyy,sx,sy,pose" + string.Concat(System.Linq.Enumerable.Select(System.Linq.Enumerable.Range(0, PoseBlend.Points), k => $",x{k},y{k}")) + "\n") : null;
             for (int i = 0; i < frames; i++)
             {
                 foreach (var (time, side) in moves) if (i / fps >= time) director.Move = side;
@@ -434,6 +440,19 @@ namespace Window.EditorTools
                 view.GroundHeight = baseView.GroundHeight;
                 sprites.Clear();
                 director.Sprites(sprites, view.Position.y);
+                if (trace != null)
+                {
+                    // 場面の座標（m）と、体の位置が画面のどこに写るか（画素）
+                    var d = director.Last;
+                    float depth = lane.At(director.Body.X) + CatDirector.FootBack - view.Position.z;
+                    float sx = view.Cx + view.Fx * (director.Body.X - view.Position.x) / depth, sy = view.CyUp + view.Fy * (director.Body.Y - view.Position.y) / depth;
+                    trace.Append(FormattableString.Invariant($"{director.Time:F4},{d.Clip},{d.Frame},{d.Texture.name},{d.At.x:F5},{d.At.y:F5},{d.Size.x:F5},{d.Size.y:F5},{d.Alpha:F3},"));
+                    trace.Append(FormattableString.Invariant($"{(d.Under != null ? d.Under.name : "")},{d.UnderAt.x:F5},{d.UnderAt.y:F5},{d.UnderSize.x:F5},{d.UnderSize.y:F5},{d.UnderAlpha:F3},"));
+                    trace.Append(FormattableString.Invariant($"{director.Body.X:F5},{director.Body.Y:F5},{sx:F2},{sy:F2},{(director.Pose.Busy ? director.Pose.Progress : -1f):F3}"));
+                    foreach (var p in director.Pose.Shape) trace.Append(director.Pose.Known ? FormattableString.Invariant($",{p.x:F5},{p.y:F5}") : ",,");
+                    trace.Append('\n');
+                    continue;
+                }
                 if (wires != null)
                 {
                     wires.Sprites(sprites);
@@ -448,8 +467,16 @@ namespace Window.EditorTools
                             Position = new Vector3(e.x, e.y, e.z), Size = new Vector2(0.1f, 0.1f) });
                     sprites.Sort((p, q) => q.Position.z.CompareTo(p.Position.z));
                 }
+                // -seams 0.4 は、動きが切り替わってからその秒数だけを書き出す（つなぎ目を1コマずつ見る）
+                if (director.Motion.Clip != seamClip)
+                {
+                    seamClip = director.Motion.Clip;
+                    seamAt = i / fps;
+                }
+                if (Arg("-seams") != null && i / fps - seamAt > Num(Arg("-seams"))) continue;
                 if (i / fps >= saveFrom) Save(cloud, material, spriteMaterial, view, sprites, 1920, 1080, $"shots/{name}_film/{i:0000}.png", false);
             }
+            if (trace != null) File.WriteAllText(Arg("-trace"), trace.ToString());
             Debug.Log($"[Shot] 動きの移り変わり:{log}");
             Debug.Log($"[Shot] 音:{heard}");
             Debug.Log($"[Shot] shots/{name}_film/ {frames} コマ");

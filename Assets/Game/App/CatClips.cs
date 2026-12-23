@@ -17,6 +17,8 @@ namespace Window.App
         /// （絵の左下からの画素。x, y の順に6つ）と、その3つを混ぜる割合（3つ）。
         /// </summary>
         public float[] anchor_px, anchor_w;
+        /// <summary>体の各部の位置（コマごとに23点の x, y。絵の左下からの画素。負なら、そのコマにはない。tools/cat_marks.py）。</summary>
+        public float[] marks_px;
         /// <summary>
         /// 塀の手前に描くコマ（front_from から front_count 枚。tools/lie_clip.py）。垂らしたしっぽが、塀の上端より下に写っている。
         /// ほかのコマは、いつもどおり塀の手前の面より奥に描く。
