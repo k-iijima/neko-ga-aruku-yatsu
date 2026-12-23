@@ -64,7 +64,7 @@ namespace Window.App
         LaneData _lane;
         CatClips _clips;
         CatDirector _director;
-        MouseHunt _hunt;
+        HuntStage _hunt;
         Material _splat, _sprite, _present, _blit;
         RenderTexture _target;
         GameObject _quad;
@@ -127,6 +127,8 @@ namespace Window.App
         void OnDisable()
         {
             RenderPipelineManager.beginCameraRendering -= OnBeginCamera;
+            _hunt?.Dispose();
+            _hunt = null;
             _sound?.Dispose();
             _sound = null;
             _plan = null;
@@ -153,15 +155,13 @@ namespace Window.App
                 MinX = _cloud.TrackMinX + edgeMargin, MaxX = _cloud.TrackMaxX - edgeMargin,
             });
             _lastViewTime = -1f;
-            var art = Application.isPlaying ? MouseArt.FromResources("Mouse") : null;
-            if (art != null)
+            if (Application.isPlaying)
             {
-                var old = _hunt?.Mouse;
-                _director.Hunt = _hunt = new MouseHunt(art, (uint)System.Environment.TickCount);
-                if (old != null) _hunt.Mouse.Carry(old);
+                _hunt ??= HuntStage.Create(_camera);
+                _director.Hunt = _hunt?.Begin((uint)System.Environment.TickCount);
             }
             // 別のネコは、来るとネズミを追い払う。最初の1匹を捕るまでは出さない（初めの遊びを邪魔しない）
-            if (art == null || _hunt.Mouse.Caught > 0) _director.Visitor = Visitor();
+            if (_hunt == null || _director.Hunt.Mouse.Caught > 0) _director.Visitor = Visitor();
             if (_plan != null) _director.Foley.Cue = _plan.On;
         }
 
@@ -178,14 +178,25 @@ namespace Window.App
         void Update()
         {
             if (!Application.isPlaying || _director == null) return;
+            if (_hunt != null && _hunt.Update(Time.deltaTime))
+            {
+                // 強化の画面を開いている間は、場面を止める。音は続ける
+                _stickFinger = NoFinger;
+                _sound?.Advance(Time.deltaTime);
+                if (_hunt.Leaving) Restart();
+                return;
+            }
             ReadInput();
             _director.Advance(Mathf.Min(Time.deltaTime, 0.1f));
             _plan?.Advance(_director.Motion, Time.deltaTime);
             _sound?.Advance(Time.deltaTime);
             // 景色はくり返さないので、右の端まで歩いて、まだ右へ進もうとしていたら、頭に戻る（仮）。右へは歩き続けられる
-            if (loopAtEnd && _director.AtEnd > 0 && _director.Move > 0 && _director.Body.Grounded && _director.Body.Maneuver == CatManeuver.None)
+            // 戻る前に、強化の画面を開く。狙えるネズミがまだ先にいる間は、待つ
+            if (loopAtEnd && _director.AtEnd > 0 && _director.Move > 0 && _director.Body.Grounded && _director.Body.Maneuver == CatManeuver.None
+                && (_hunt == null || !_director.Hunt.Mouse.Present))
             {
-                Restart();
+                if (_hunt != null) _hunt.OpenMap();
+                else Restart();
             }
         }
 
@@ -202,7 +213,7 @@ namespace Window.App
             int move = 0;
             if (Input.GetKey(KeyCode.RightArrow) || Input.GetKey(KeyCode.D)) move = 1;
             else if (Input.GetKey(KeyCode.LeftArrow) || Input.GetKey(KeyCode.A)) move = -1;
-            float pace = Input.GetKey(KeyCode.LeftShift) || Input.GetKey(KeyCode.RightShift) ? CatDirector.Creep : 1f;
+            bool creep = Input.GetKey(KeyCode.LeftShift) || Input.GetKey(KeyCode.RightShift);
             // 跳ぶのは、押している向きを入れた後にする（跳ぶ向きは、その向きで決まる）
             _jumpPressed = false;
             bool jump = Input.GetKeyDown(KeyCode.Space) || Input.GetKeyDown(KeyCode.UpArrow);
@@ -231,14 +242,14 @@ namespace Window.App
                 bool upright = lean.y > Mathf.Abs(lean.x) * 2f;
                 if (lean.x > dead && !upright) move = 1;
                 else if (lean.x < -dead && !upright) move = -1;
-                if (Mathf.Abs(lean.x) < StickRadius() * CreepLean) pace = CatDirector.Creep;
+                if (Mathf.Abs(lean.x) < StickRadius() * CreepLean) creep = true;
                 // 上へ倒したら跳ぶ。戻すまで、もう一度は跳ばない。斜め上なら、その向きへ跳ぶ
                 bool up = lean.y > StickRadius() * 0.6f && lean.y > Mathf.Abs(lean.x);
                 if (up && !_stickJumped) jump = true;
                 _stickJumped = up;
             }
             _director.Move = move;
-            _director.Pace = pace;
+            _director.Creeping = creep;
             if (jump) _director.Jump();
         }
 
@@ -285,7 +296,7 @@ namespace Window.App
         /// </summary>
         void OnGUI()
         {
-            if (!Application.isPlaying || _director == null) return;
+            if (!Application.isPlaying || _director == null || (_hunt != null && _hunt.MapOpen)) return;
             if (_hissIcon == null)
             {
                 _hissIcon = HissIcon(128);
@@ -296,7 +307,7 @@ namespace Window.App
             GUI.color = new Color(1f, 1f, 1f, _director.Motion.Calling ? 0.9f : 0.55f);
             GUI.DrawTexture(HissButton(), _hissIcon);
             // 前足がネズミに届く所まで来たら、跳ぶボタンを濃くする
-            GUI.color = new Color(1f, 1f, 1f, _hunt != null && _hunt.InReach(_director.Body, _director.Motion) ? 0.95f : 0.55f);
+            GUI.color = new Color(1f, 1f, 1f, _director.Hunt != null && _director.Hunt.InReach(_director.Body, _director.Motion) ? 0.95f : 0.55f);
             GUI.DrawTexture(JumpButton(), _jumpIcon);
             if (_stickFinger != NoFinger)
             {

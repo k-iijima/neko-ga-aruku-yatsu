@@ -7,7 +7,7 @@ namespace Window.App
 {
     /// <summary>
     /// ネズミ狩り。ネコの様子をネズミに伝え、跳ぶ入力をネズミへの跳びつきに変え、前足が着いた時に捕れたかを決める。
-    /// ネズミの決まりは Mouse（Core）、絵は MouseArt。
+    /// ネズミの決まりは Mouse、強化は HuntNet（どちらも Core）、絵は MouseArt、演出は HuntShow。
     /// </summary>
     public sealed class MouseHunt
     {
@@ -15,48 +15,61 @@ namespace Window.App
         public const float NearestLeap = 0.35f;      // 跳びつくときの、いちばん短い跳ぶ距離（m）
         const float PawDown = 0.70f;                 // 跳ぶ絵の中で、前足が面に着く所（0〜1）。絵を作り直したら、拾い直す
         const float FreezeMost = 3.5f;               // 片足を上げたまま固まっていられる長さ（秒）
+        const float SlowFrom = 0.34f, SlowTo = 0.62f, Slow = 0.38f;    // 跳びつく絵の中でスローにする所と、その速さ
+
+        const float ShowBack = 0.35f;                // 後光と集中線を置く奥行き（塀の線から。m）。塀の粒より奥にして、塀の面に光をにじませない
 
         readonly MouseArt _art;
-        float _sinceCatch = -1f, _frozen;
-        bool _crept, _pouncing;
+        readonly HuntShow _show;
+        float _sinceCatch = -1f, _frozen, _lines;
+        bool _crept, _pouncing, _aimed;
 
         public Mouse Mouse { get; }
+        public HuntNet Net { get; }
+        public HuntStats Stats => Net.Stats;
+        /// <summary>捕って、得点が入った。</summary>
+        public System.Action Scored;
 
-        public MouseHunt(MouseArt art, uint seed)
+        public MouseHunt(MouseArt art, HuntShow show, HuntNet net, uint seed)
         {
             _art = art;
-            Mouse = new Mouse(seed);
+            _show = show;
+            Net = net;
+            Mouse = new Mouse(seed) { Stats = net.Stats };
         }
 
         /// <summary>ネコの向いている先に、狙えるネズミがいる距離（m）。いなければ負。</summary>
-        float Gap(CatBody body, CatMotion motion)
-        {
-            float gap = (Mouse.X - body.X) * motion.Facing;
-            return Mouse.Settled ? gap : -1f;
-        }
+        float Gap(CatBody body, CatMotion motion) => Mouse.Settled ? (Mouse.X - body.X) * motion.Facing : -1f;
 
         /// <summary>今跳べば、前足がネズミに届くか。</summary>
         public bool InReach(CatBody body, CatMotion motion)
         {
             float gap = Gap(body, motion);
-            return gap > NearestLeap && gap <= CatPilot.BoundLength + PawAhead + Mouse.GrabReach * 0.5f;
+            return gap > NearestLeap && gap <= Stats.Reach + PawAhead + Stats.Grab * 0.5f;
         }
 
         /// <summary>跳ぶ距離。ネズミに届くなら、前足がちょうどその上に着く距離にする。</summary>
         public float Leap(CatBody body, CatMotion motion)
-            => InReach(body, motion) ? Mathf.Clamp(Gap(body, motion) - PawAhead, NearestLeap, CatPilot.BoundLength) : CatPilot.BoundLength;
+            => InReach(body, motion) ? Mathf.Clamp(Gap(body, motion) - PawAhead, NearestLeap, Stats.Reach) : CatPilot.BoundLength;
 
         /// <summary>跳んだ。aimed は、跳ぶ前に InReach だったか。</summary>
-        public void Jumped(bool aimed)
+        public void Jumped(CatBody body, bool aimed)
         {
             Mouse.Pounced(aimed);
             _pouncing = true;
+            _aimed = aimed && body.Maneuver == CatManeuver.JumpOver;
+            if (_aimed) body.Hasten(Stats.Quick);
         }
 
+        bool Soaring(CatBody body) => _pouncing && _aimed && body.Maneuver == CatManeuver.JumpOver && body.ManeuverProgress > SlowFrom && body.ManeuverProgress < SlowTo;
+
+        /// <summary>時間の進む速さ。獲物へ跳びつく空中だけ、大げさにスローにする。</summary>
+        public float TimeScale(CatBody body) => Soaring(body) ? Slow : 1f;
+
         /// <summary>忍び足で近づいて止まったら、足をそろえずに、その姿勢で固まる。</summary>
-        public bool Freeze(CatBody body, CatMotion motion, int move, float pace, float dt)
+        public bool Freeze(CatBody body, CatMotion motion, int move, bool creeping, float dt)
         {
-            if (move != 0) _crept = pace < 0.99f;
+            if (move != 0) _crept = creeping;
             // 押さえている間も、足を踏み替えない（ネズミをまたいで隠してしまう）
             if (Mouse.Now == Mouse.Act.Held && move == 0) return true;
             bool freeze = move == 0 && _crept && Gap(body, motion) > 0f && motion.Clip == CatClip.Walk && body.Grounded && _frozen < FreezeMost;
@@ -67,19 +80,27 @@ namespace Window.App
         /// <summary>ネズミを画面に収めるために、ネコを画面の後ろ寄りに置く間か。</summary>
         public bool Framing(CatBody body, CatMotion motion) => Mouse.Present && Mouse.Now != Mouse.Act.Held && (Mouse.X - body.X) * motion.Facing > 0f;
 
-        public void Advance(CatBody body, CatMotion motion, TerrainGrid terrain, CatVisitor visitor, int move, float pace, float minX, float maxX, float dt)
+        public void Advance(CatBody body, CatMotion motion, TerrainGrid terrain, CatVisitor visitor, int move, bool creeping, float minX, float maxX, float dt)
         {
+            Mouse.Stats = Net.Stats;
             if (_sinceCatch >= 0f) _sinceCatch += dt;
+            // スローの間は時間が遅く進むので、線はその分速く出す
+            _lines = Mathf.MoveTowards(_lines, Soaring(body) ? 1f : 0f, dt * (Soaring(body) ? 16f : 5f));
             if (motion.Calling) Mouse.Startle(body.X);
             if (_pouncing && (body.Maneuver != CatManeuver.JumpOver || body.ManeuverProgress >= PawDown))
             {
                 // 前足が着いた。放物線で跳んだとき（段から跳び降りるなど）は、ネズミには届かない
-                if (body.Maneuver == CatManeuver.JumpOver && Mouse.Grab(body.ManeuverToX + body.ManeuverSide * PawAhead)) _sinceCatch = 0f;
+                if (body.Maneuver == CatManeuver.JumpOver && Mouse.Grab(body.ManeuverToX + body.ManeuverSide * PawAhead))
+                {
+                    _sinceCatch = 0f;
+                    Net.Earn(Mouse.LastPoints);
+                    Scored?.Invoke();
+                }
                 _pouncing = false;
             }
             Mouse.Advance(dt, new Mouse.Prowler
             {
-                X = body.X, Y = body.Y, Facing = motion.Facing, Moving = move != 0 && !motion.Seated, Creeping = pace < 0.99f,
+                X = body.X, Y = body.Y, Facing = motion.Facing, Moving = move != 0 && !motion.Seated, Creeping = creeping,
                 Steady = body.Grounded && body.Maneuver == CatManeuver.None && !motion.Turning, Resting = motion.Seated,
                 Crowded = visitor != null && (visitor.Cat.OnWall || visitor.Cat.Now == RivalCat.Act.Leaping),
             }, terrain, minX, maxX);
@@ -87,9 +108,14 @@ namespace Window.App
 
         public void Sprites(List<SplatSprite> sprites, LaneData lane, CatBody body, CatMotion motion)
         {
-            float x = Mouse.X, line = lane.At(x) + CatDirector.FootBack;
+            float x = Mouse.X, line = lane.At(x) + CatDirector.FootBack, cat = lane.At(body.X);
             _art.Sprites(sprites, Mouse, line, lane.LipAt(x), lane.LightAt(x));
-            _art.Marks(sprites, Mouse, new Vector3(body.X + motion.Facing * 0.1f, body.Y + 0.37f, lane.At(body.X) - 0.02f), _sinceCatch);
+            bool clear = body.Grounded && !motion.Seated && (_sinceCatch < 0f || _sinceCatch > 2.2f);
+            if (Stats.Scent && !Mouse.Present && clear)
+                _art.Scent(sprites, Mouse.Kind, new Vector3(body.X + motion.Facing * 0.25f, body.Y + 0.32f, cat - 0.02f), motion.Facing, Mouse.Time);
+            _show.Lines(sprites, new Vector2(x, Mouse.Y + 0.05f), cat + ShowBack, _lines);
+            _show.Caught(sprites, new Vector2(body.X + motion.Facing * 0.1f, body.Y), cat + ShowBack, cat - 0.03f, Mouse.LastPoints, Mouse.Streak, _sinceCatch,
+                Mouse.Kind == MouseKind.White ? 1.6f : 1f);
         }
     }
 }

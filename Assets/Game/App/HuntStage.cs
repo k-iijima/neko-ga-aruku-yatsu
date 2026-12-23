@@ -1,0 +1,93 @@
+using System.IO;
+using UnityEngine;
+using Window.Core;
+using Window.View;
+
+namespace Window.App
+{
+    /// <summary>実機の場面で、狩りの記録、強化の画面、その画面への入力を受け持つ。場面を頭から始め直しても、数は続く。</summary>
+    public sealed class HuntStage
+    {
+        readonly Camera _camera;
+        readonly MouseArt _art;
+        readonly HuntShow _show;
+        readonly HuntNet _net = new HuntNet();
+        readonly HuntStore _store = new HuntStore(Path.Combine(Application.persistentDataPath, "hunt.json"));
+        MouseHunt _hunt;
+        HuntMapView _view;
+        bool _held;
+
+        HuntStage(Camera camera, MouseArt art, HuntShow show)
+        {
+            _camera = camera;
+            _art = art;
+            _show = show;
+            _store.Load(_net);
+        }
+
+        /// <summary>絵がなければ null（狩りを出さない）。</summary>
+        public static HuntStage Create(Camera camera)
+        {
+            var art = MouseArt.FromResources("Mouse");
+            var show = HuntShow.FromResources("Mouse");
+            return art == null || show == null ? null : new HuntStage(camera, art, show);
+        }
+
+        public bool MapOpen => _view != null && _view.Open;
+        /// <summary>強化の画面を閉じて、場面を頭から始める時。</summary>
+        public bool Leaving { get; private set; }
+
+        /// <summary>場面の頭から始める。</summary>
+        public MouseHunt Begin(uint seed)
+        {
+            int streak = _hunt?.Mouse.Streak ?? 0;
+            _hunt = new MouseHunt(_art, _show, _net, seed) { Scored = Save };
+            _hunt.Mouse.Carry(_store.Caught, streak, _store.Escaped);
+            Leaving = false;
+            return _hunt;
+        }
+
+        void Save() => _store.Save(_net, _hunt.Mouse);
+
+        public void OpenMap()
+        {
+            Save();
+            _view?.Show(_net);
+            // 歩くために押していた指を、離して押し直すまで受けない（開いたとたんに、下の点を押さない）
+            _held = true;
+        }
+
+        /// <summary>1コマ進める。強化の画面を開いていれば true。</summary>
+        public bool Update(float dt)
+        {
+            if (_view == null || _view.Size != new Vector2(Screen.width, Screen.height))
+            {
+                bool open = MapOpen;
+                _view?.Dispose();
+                _view = new HuntMapView(_camera, Screen.width, Screen.height);
+                if (open) _view.Show(_net);
+            }
+            _view.Advance(_net, dt);
+            if (!_view.Open) return false;
+            bool down = Input.touchCount > 0 || Input.GetMouseButton(0);
+            if (down && !_held)
+            {
+                var tap = _view.Press(Input.touchCount > 0 ? Input.GetTouch(Input.touchCount - 1).position : (Vector2)Input.mousePosition, _net);
+                if (tap == HuntMapView.Tap.Bought) Save();
+                if (tap == HuntMapView.Tap.Go)
+                {
+                    _view.Hide();
+                    Leaving = true;
+                }
+            }
+            _held = down;
+            return true;
+        }
+
+        public void Dispose()
+        {
+            _view?.Dispose();
+            _view = null;
+        }
+    }
+}

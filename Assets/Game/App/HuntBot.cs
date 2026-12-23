@@ -3,7 +3,7 @@ using Window.Core;
 namespace Window.App
 {
     /// <summary>
-    /// ネズミ狩りを人の代わりに操作する、確認用の操縦（撮影とテスト）。人と同じ入口（Move、Pace、Jump）だけを使う。
+    /// ネズミ狩りを人の代わりに操作する、確認用の操縦（撮影とテスト）。人と同じ入口（Move、Creeping、Jump）だけを使う。
     /// 顔を上げたのに気づいてから止まるまでに、人の反応の遅れを入れる。
     /// </summary>
     public sealed class HuntBot
@@ -23,7 +23,7 @@ namespace Window.App
             bool alert = mouse.Now == Mouse.Act.Listening || mouse.Now == Mouse.Act.Watching;
             _warned = alert ? _warned + dt : 0f;
             _calm = mouse.Now == Mouse.Act.Nibbling ? _calm + dt : 0f;
-            d.Pace = mouse.Present ? CatDirector.Creep : 1f;
+            d.Creeping = mouse.Present;
             bool stop = _warned > Reaction || (alert && d.Move == 0) || mouse.Now == Mouse.Act.Held || mouse.Now == Mouse.Act.Coming || mouse.Now == Mouse.Act.Fleeing;
             if (mouse.Now == Mouse.Act.Nibbling && _calm < Reaction && d.Move == 0) stop = true;
             bool reach = mouse.Now == Mouse.Act.Nibbling && _calm > Reaction && d.Hunt.InReach(d.Body, d.Motion)

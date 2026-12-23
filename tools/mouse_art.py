@@ -2,10 +2,12 @@
 
 楕円体を重ねて高さの面を作り、その傾きに上からの光を当て、毛並みのむらを足す。実写ではないので、遊びが決まったら差し替える。
 大きさはクマネズミ（頭から尻まで約16cm、尾 約18cm。成獣は 15〜24cm。塀や電線の上を歩く種類）。
-出力: Assets/DevData/Resources/Mouse/<動き>_<番号>.png と meta.json（足元の点と、1画素の長さ）。
+出力: Assets/DevData/Resources/Mouse/<種類>/<動き>_<番号>.png と meta.json（足元の点と、1画素の長さ）、木の実、得点の数字。
+種類ごとの大きさは、描く側（MouseArt）が決める。
 使い方: python tools/mouse_art.py [確認用の一覧の出力先]
 """
 import json
+import multiprocessing
 import pathlib
 import sys
 
@@ -20,6 +22,14 @@ W, H = 36.0, 14.0            # 絵の範囲（cm）
 CX, FLOOR = 21.0, 1.0        # 足元の点（左端から、下端から。cm）
 FUR, BELLY = np.array([0.66, 0.53, 0.40]), np.array([0.90, 0.86, 0.78])
 SKIN, EAR = np.array([0.86, 0.64, 0.58]), np.array([0.74, 0.55, 0.48])
+
+# 種類ごとの、毛、腹、肌、耳、目の色
+COATS = {
+    "roof": (FUR, BELLY, SKIN, EAR, (0.05, 0.04, 0.04)),
+    "house": (np.array([0.84, 0.79, 0.73]), np.array([0.86, 0.84, 0.80]), np.array([0.90, 0.68, 0.64]), np.array([0.78, 0.60, 0.56]), (0.05, 0.04, 0.04)),
+    "white": (np.array([1.02, 1.00, 0.96]), np.array([1.05, 1.03, 1.00]), np.array([0.98, 0.74, 0.72]), np.array([0.94, 0.72, 0.70]), (0.55, 0.06, 0.10)),
+}
+EYE = COATS["roof"][4]
 
 n = PPC * FINE
 gy, gx = np.mgrid[0:int(H * n), 0:int(W * n)].astype(np.float32)
@@ -103,7 +113,7 @@ class Canvas:
         self.put(np.asarray(colour) * ((0.72 + 0.30 * np.clip(across, -1, 1)) * dim)[..., None], best * n / 1.5 + 0.5)
 
     def eye(self, x, y, r=0.44):
-        dark = np.array([0.05, 0.04, 0.04])
+        dark = np.array(EYE)
         self.put(dark[None, None] * np.ones((*X.shape, 1)), (r - np.hypot((X - x) / 1.05, Y - y)) * n / 1.5 + 0.5)
         self.put(np.ones((*X.shape, 3)) * 0.92, (r * 0.28 - np.hypot(X - x - r * 0.15, Y - y - r * 0.42)) * n / 1.5 + 0.5)
 
@@ -137,7 +147,6 @@ def nibble(i):
     c.head(4.0, 3.85 + d, -24, ear=-0.12)
     c.fur([(-0.9, 1.7, 2.1, 1.75, 20, 1.6, 1.2)], 0.98)
     c.skin(0.9, 0.36, 1.75, 0.36, 2)
-    c.skin(5.75, 2.05 + d, 0.62, 0.55, 0, np.array([0.55, 0.40, 0.20]))
     c.line([(3.0, 2.3), (4.4, 1.55), (5.4, 1.95 + d)], 0.42, 0.24, FUR, 1.0)
     c.skin(5.45, 1.98 + d, 0.34, 0.26)
     return c
@@ -208,24 +217,62 @@ def held(i):
 POSES = {"nibble": (nibble, 4), "listen": (listen, 2), "watch": (watch, 2), "run": (run, 6), "held": (held, 4)}
 
 
+def nut():
+    """どんぐり。食べるほど小さく描くので、別の絵にする。"""
+    m = 96
+    y, x = np.mgrid[0:m, 0:m].astype(np.float32)
+    x, y = (x + 0.5) / m * 2 - 1, 1 - (y + 0.5) / m * 2
+    body = np.sqrt((x / 0.62) ** 2 + ((y + 0.12) / 0.78) ** 2)
+    cap = np.maximum(np.sqrt((x / 0.72) ** 2 + ((y - 0.42) / 0.42) ** 2), (0.30 - y) * 4 + 1)
+    light = 0.62 + 0.5 * np.clip(0.5 * y - 0.35 * x + 0.35, 0, 1)
+    rgb = np.where((cap < 1)[..., None], np.array([0.46, 0.34, 0.22]) * (1 + 0.15 * np.sin(x * 34) * np.sin(y * 34))[..., None], np.array([0.78, 0.50, 0.22]))
+    a = np.clip((1 - np.minimum(body, cap)) * 14, 0, 1)
+    return (np.clip(np.dstack([(rgb * light[..., None])[..., ::-1], a]), 0, 1) * 255).astype(np.uint8)
+
+
+def digit(text):
+    """得点の数字。金色に、濃いふち。書体のファイルは使わない（OpenCV の線の字を太くする）。"""
+    h, w, face, scale = 256, 200, cv2.FONT_HERSHEY_DUPLEX, 7.0
+    (tw, th), _ = cv2.getTextSize(text, face, scale, 26)
+    at = ((w - tw) // 2, (h + th) // 2)
+    edge, core = np.zeros((h, w), np.uint8), np.zeros((h, w), np.uint8)
+    cv2.putText(edge, text, at, face, scale, 255, 58, cv2.LINE_AA)
+    cv2.putText(core, text, at, face, scale, 255, 30, cv2.LINE_AA)
+    t = np.linspace(0, 1, h)[:, None, None]
+    gold = np.array([1.0, 0.95, 0.55]) * (1 - t) + np.array([1.0, 0.62, 0.10]) * t
+    k = core[..., None] / 255.0
+    rgb = gold * k + np.array([0.28, 0.08, 0.02]) * (1 - k)
+    return (np.clip(np.dstack([rgb[..., ::-1], edge / 255.0]), 0, 1) * 255).astype(np.uint8)
+
+
+def job(args):
+    global FUR, BELLY, SKIN, EAR, EYE
+    kind, name, i = args
+    FUR, BELLY, SKIN, EAR, EYE = COATS[kind]
+    Canvas.skin.__defaults__ = (0.0, SKIN, 1.0)
+    Canvas.line.__defaults__ = (SKIN, 0.85)
+    px = POSES[name][0](i).image()
+    cv2.imwrite(str(OUT / kind / f"{name}_{i}.png"), px)
+    return px
+
+
 def main():
-    OUT.mkdir(parents=True, exist_ok=True)
-    rows = []
-    for name, (draw, count) in POSES.items():
-        row = []
-        for i in range(count):
-            px = draw(i).image()
-            cv2.imwrite(str(OUT / f"{name}_{i}.png"), px)
-            row.append(px)
-        rows.append(row)
+    for kind in COATS:
+        (OUT / kind).mkdir(parents=True, exist_ok=True)
+    jobs = [(kind, name, i) for kind in COATS for name, (_, count) in POSES.items() for i in range(count)]
+    with multiprocessing.Pool() as pool:
+        images = dict(zip(jobs, pool.map(job, jobs)))
+    cv2.imwrite(str(OUT / "nut.png"), nut())
+    for i in range(10):
+        cv2.imwrite(str(OUT / f"digit_{i}.png"), digit(str(i)))
+    cv2.imwrite(str(OUT / "digit_plus.png"), digit("+"))
     (OUT / "meta.json").write_text(json.dumps({"mpp": 0.01 * SCALE / PPC, "cx": CX / W, "floor": FLOOR / H}))
     if len(sys.argv) > 1:
-        wide = max(map(len, rows))
         back = np.array([150, 165, 170], np.float32)
-        sheet = [np.hstack([p[..., :3] * (p[..., 3:] / 255.0) + back * (1 - p[..., 3:] / 255.0) for p in r]
-                           + [np.zeros((*r[0].shape[:2], 3)) + back] * (wide - len(r))) for r in rows]
-        cv2.imwrite(sys.argv[1], np.vstack(sheet))
-    print(f"{OUT}: {sum(map(len, rows))} 枚、{rows[0][0].shape[1]}x{rows[0][0].shape[0]}")
+        flat = lambda p: p[..., :3] * (p[..., 3:] / 255.0) + back * (1 - p[..., 3:] / 255.0)
+        rows = [np.hstack([flat(images[kind, name, 0]) for name in POSES]) for kind in COATS]
+        cv2.imwrite(sys.argv[1], np.vstack(rows).astype(np.uint8))
+    print(f"{OUT}: ネズミ {len(jobs)} 枚、木の実、数字")
 
 
 if __name__ == "__main__":

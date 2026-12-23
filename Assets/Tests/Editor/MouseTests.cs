@@ -111,6 +111,61 @@ namespace Window.Tests
         }
 
         [Test]
+        public void FasterCatchIsWorthMore()
+        {
+            int Catch(float wait)
+            {
+                var h = new Hunt(9);
+                h.Until(() => h.Mouse.Settled);
+                h.X = h.Mouse.X - 0.9f;
+                for (float s = 0f; s < wait || h.Mouse.Now != Mouse.Act.Nibbling; s += Dt) h.Step(false, true);
+                Assert.IsTrue(h.Pounce(true));
+                return h.Mouse.LastPoints;
+            }
+            Assert.AreEqual(Mouse.Worth(MouseKind.House) * 3, Catch(0f));
+            Assert.Less(Catch(6f), Catch(0f));
+            Assert.AreEqual(Mouse.Worth(MouseKind.House), Catch(15f));
+        }
+
+        [Test]
+        public void SnapPounceWorksEvenWhileItLooks()
+        {
+            var h = new Hunt(9);
+            h.Mouse.Stats = new HuntStats { Snap = true };
+            h.Until(() => h.Mouse.Settled);
+            h.X = h.Mouse.X - 0.9f;
+            h.Until(() => h.Mouse.Now == Mouse.Act.Watching);
+            Assert.IsTrue(h.Pounce(true));
+        }
+
+        [Test]
+        public void SecondPounceWorksOnceAfterAMissAndKeepsTheStreak()
+        {
+            var h = new Hunt(9);
+            h.Mouse.Carry(5, 3, 0);
+            h.Mouse.Stats = new HuntStats { Second = true };
+            h.Until(() => h.Mouse.Settled);
+            h.X = h.Mouse.X - 0.9f;
+            h.Until(() => h.Mouse.Now == Mouse.Act.Watching);
+            Assert.IsFalse(h.Pounce(true));
+            h.Until(() => h.Mouse.Now == Mouse.Act.Cowering, most: 1f);
+            Assert.IsTrue(h.Pounce(true));
+            Assert.AreEqual(4, h.Mouse.Streak);
+        }
+
+        [Test]
+        public void CoweringMouseRunsAwayIfLeftAlone()
+        {
+            var h = new Hunt(9);
+            h.Mouse.Stats = new HuntStats { Second = true };
+            h.Until(() => h.Mouse.Now == Mouse.Act.Watching);
+            h.Pounce(true);
+            h.Until(() => h.Mouse.Now == Mouse.Act.Cowering, most: 1f);
+            h.Until(() => !h.Mouse.Present, most: 5f);
+            Assert.AreEqual(1, h.Mouse.Escaped);
+        }
+
+        [Test]
         public void ShortPounceMissesAndItEscapes()
         {
             var h = new Hunt(9);

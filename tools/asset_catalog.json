@@ -229,5 +229,25 @@
     "kind": "sfx",
     "seconds": 5.0,
     "prompt": "A brown-eared bulbul calling twice from a garden tree in Japan: loud shrill squeaky 'hiii-yo, hiii-yo', with a pause of a second and a half between the two calls. Clear and in the foreground, clean recording with a silent background, no noise, no hiss, no music, no human voices, no traffic, no other birds, no other sounds."
+  },
+  "music_sneak": {
+    "kind": "music",
+    "seconds": 30,
+    "prompt": "Absurdly over-serious epic heist music for a house cat stalking a mouse on a garden wall. Tiptoeing pizzicato strings and low staccato bassoon over a slow, suspenseful timpani heartbeat, deep cellos, a distant wordless male choir murmuring as if the fate of the world were at stake. 90 BPM, D minor, steady level, no climax, no ending: it must loop seamlessly. Played completely straight like a blockbuster film score, never cartoonish. Instrumental."
+  },
+  "music_pounce": {
+    "kind": "music",
+    "seconds": 4,
+    "prompt": "One gigantic slow-motion action-movie impact for a cat leaping through the air: a sudden full wordless choir and brass chord in D minor, huge taiko hit on the first beat, held and swelling with rushing strings, cut off sharply at the end. Starts immediately, no intro. Ridiculously grand, played completely straight. Instrumental."
+  },
+  "music_catch": {
+    "kind": "music",
+    "seconds": 6,
+    "prompt": "Ridiculously triumphant orchestral victory fanfare for a cat that has just caught a mouse: blazing trumpets and horns, full wordless choir in D major, cymbal crash and timpani roll on the first beat, a short heroic four-bar phrase ending on one enormous final chord. Starts immediately, no intro. As grand as an Olympic coronation, played completely straight. Instrumental."
+  },
+  "music_face": {
+    "kind": "music",
+    "seconds": 20,
+    "prompt": "Solemn, sacred music for a shrine devoted to the face of a cat: pipe organ and a slow wordless choir in D major, soft temple bells, warm reverent strings. 70 BPM, calm, steady level, no climax, no ending: it must loop seamlessly. Overwhelmingly holy, played completely straight. Instrumental."
   }
 }

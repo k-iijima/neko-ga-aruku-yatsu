@@ -44,9 +44,9 @@ namespace Window.App
         /// 離して 0 にすると、足をそろえる所まで歩いてから止まる。
         /// </summary>
         public int Move { get; set; }
-        /// <summary>歩く速さの割合。1 がふつう、Creep が忍び足。絵は進んだ距離で進むので、足はすべらない。</summary>
-        public float Pace { get; set; } = 1f;
-        public const float Creep = 0.5f;
+        /// <summary>忍び足で進む。絵は進んだ距離で進むので、遅くしても足はすべらない。</summary>
+        public bool Creeping { get; set; }
+        float Pace => Creeping ? Hunt?.Stats.Creep ?? 0.5f : Hunt?.Stats.Walk ?? 1f;
         /// <summary>塀に来るネズミを狙う遊び（試作）。絵がなければ null。</summary>
         public MouseHunt Hunt;
         /// <summary>カメラが横へ動いている速さ（m/s）。動きのぶれに使う。</summary>
@@ -94,7 +94,8 @@ namespace Window.App
         const float StandSlack = 0.04f;               // 足がそろったとみなす幅（歩きの1周を 1 として）
         const float CameraLag = 0.25f, LookLag = 0.6f;
         const float FramingShift = 0.11f, FramingLag = 0.35f;   // 獲物がいる間、ネコを画面の後ろへ寄せる量（画面の幅に対する割合）と、寄せる速さ（秒）
-        float _framing;
+        const float JumpKeep = 0.6f, JumpKeepFrom = 0.5f;     // 着地前に押された跳ぶ入力を覚えておく秒数と、受け始める所（跳ぶ動きの進み具合）
+        float _framing, _jumpKept;
         bool _viewStarted, _wantHiss;
         CatClip _wantCall = CatClip.Meow;
         const float RivalRange = 2.5f;               // 別のネコがこの距離より近ければ、鳴かずに威嚇する（m）
@@ -191,9 +192,12 @@ namespace Window.App
                 Motion.BeginRise();
                 return false;
             }
+            // 跳んでいる間の次の入力は、着地したらすぐ跳べるように、少しの間だけ覚えておく
+            if (Body.Maneuver == CatManeuver.JumpOver && Body.ManeuverProgress > JumpKeepFrom) _jumpKept = JumpKeep;
             bool aimed = Hunt != null && Hunt.InReach(Body, Motion);
             if (!CatPilot.Jump(Body, Motion, Move, _s.Speed, _terrain, _over, Hunt?.Leap(Body, Motion) ?? CatPilot.BoundLength)) return false;
-            Hunt?.Jumped(aimed);
+            _jumpKept = 0f;
+            Hunt?.Jumped(Body, aimed);
             return true;
         }
 
@@ -205,11 +209,12 @@ namespace Window.App
 
         public void Advance(float dt)
         {
-            _leftover += dt;
+            _leftover += dt * (Hunt?.TimeScale(Body) ?? 1f);
             while (_leftover >= Step)
             {
                 _leftover -= Step;
                 Time += Step;
+                if (_jumpKept > 0f && (_jumpKept -= Step) > 0f && Body.Maneuver == CatManeuver.None) Jump();
                 int side = Move;
                 if (_s.MaxX > _s.MinX && ((side > 0 && Body.X >= _s.MaxX) || (side < 0 && Body.X <= _s.MinX))) side = 0;
                 bool acting = side != 0;
@@ -259,7 +264,7 @@ namespace Window.App
                 if (Motion.Turning) acting = false;
                 // 止まるときは、片足を上げたまま固まらないように、足がそろう所まで歩いてから止まる（半周、約15cm 以内）
                 // 獲物に忍び寄っている間は、片足を上げたまま、その場で固まる
-                Motion.Frozen = Hunt != null && Hunt.Freeze(Body, Motion, Move, Pace, Step);
+                Motion.Frozen = Hunt != null && Hunt.Freeze(Body, Motion, Move, Creeping, Step);
                 if (side == 0 && !Motion.Frozen && Motion.Clip == CatClip.Walk && Body.Grounded && !Body.Blocked && !Standing()) side = Motion.Facing;
                 if (Move != _slipped) _slipped = 0;
                 if (_s.Autopilot && acting)
@@ -278,7 +283,7 @@ namespace Window.App
                 Motion.Advance(Body, Step);
                 Foley.Advance(Motion);
                 Butterfly.Advance(Motion, Body, _terrain, _lane, Step);
-                Hunt?.Advance(Body, Motion, _terrain, Visitor, Move, Pace, _s.MinX, _s.MaxX, Step);
+                Hunt?.Advance(Body, Motion, _terrain, Visitor, Move, Creeping, _s.MinX, _s.MaxX, Step);
                 _framing += ((Hunt != null && Hunt.Framing(Body, Motion) ? 1f : 0f) - _framing) * (1f - Mathf.Exp(-Step / FramingLag));
 
                 // カメラは、ネコの少し先を写すように横へ付いていく。向きを変えたら、先を写す側もゆっくり入れ替える

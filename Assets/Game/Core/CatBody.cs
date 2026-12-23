@@ -258,6 +258,9 @@ namespace Window.Core
             Squeezing = false;
         }
 
+        /// <summary>今の決まった動きを、rate 倍の速さで進める（獲物へ跳びつくとき）。</summary>
+        public void Hasten(float rate) => _pathSeconds /= Math.Max(0.1f, rate);
+
         /// <summary>
         /// 決まった動きを、足がまだ面に着いている最初の間だけ取りやめる。歩み寄りの途中で、人が跳ぶと決めたときに使う。
         /// 足が離れた後は、取りやめられない。

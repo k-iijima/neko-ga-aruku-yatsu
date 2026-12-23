@@ -42,6 +42,8 @@ namespace Window.EditorTools
     ///   -creep "2:1,5:0"         -phys で、その秒から忍び足にする（1）、ふつうの歩きに戻す（0）
     ///   -mouse 1                 -phys で、塀にネズミを来させる。"auto,1,0.6" なら、忍び寄って捕る操縦が操作する
     ///                          （向きと、跳ぶ距離。-moves は使わない）
+    ///   -skills "nose,mouth"     -mouse で、取った強化。-caught 30 は、それまでに捕った数（来る種類が変わる）
+    ///   -skillmap "得点,強化,…"   -stage で、強化の画面を開いて撮る
     ///   -visitor "フォルダ,屋根x"   -phys で、奥の屋根から別のネコを来させる
     ///   -hiss 3                  -phys で、その秒に声を出させる
     ///   -from 28                 -phys で、その秒までは進めるだけで、絵を書き出さない（長く止まった後の仕草を撮るとき）
@@ -76,7 +78,7 @@ namespace Window.EditorTools
             Directory.CreateDirectory("shots");
             if (Array.IndexOf(Environment.GetCommandLineArgs(), "-stage") >= 0)
             {
-                StageShot(name);
+                StageShot(name, Arg("-size")?.Split(','));
                 return;
             }
             var bytes = File.ReadAllBytes(dir + name + ".bytes");
@@ -397,7 +399,11 @@ namespace Window.EditorTools
             HuntBot bot = null;
             if (Arg("-mouse") != null)
             {
-                director.Hunt = new MouseHunt(MouseArt.FromResources("Mouse"), (uint)Num(Arg("-seed") ?? "1"));
+                var net = new HuntNet();
+                net.Load(0, (Arg("-skills") ?? "").Split(','));
+                director.Hunt = new MouseHunt(MouseArt.FromResources("Mouse"), HuntShow.FromResources("Mouse"), net, (uint)Num(Arg("-seed") ?? "1"));
+                director.Hunt.Mouse.Carry((int)Num(Arg("-caught") ?? "0"), 0, 0);
+                director.Hunt.Scored = () => log.Append($" 得点+{director.Hunt.Mouse.LastPoints}（{director.Hunt.Mouse.Kind}、計{net.Points}）");
                 director.Hunt.Mouse.Happened = what => log.Append($" {director.Time:F2}s {what}@x{director.Hunt.Mouse.X:F1}、主役@x{director.Body.X:F1}");
                 string[] b = Arg("-mouse").Split(',');
                 if (b[0] == "auto") bot = new HuntBot(b.Length > 1 ? (int)Num(b[1]) : 1, b.Length > 2 ? Num(b[2]) : 9f);
@@ -416,7 +422,7 @@ namespace Window.EditorTools
             for (int i = 0; i < frames; i++)
             {
                 foreach (var (time, side) in moves) if (i / fps >= time) director.Move = side;
-                foreach (var (time, on) in creeps) if (i / fps >= time) director.Pace = on ? CatDirector.Creep : 1f;
+                foreach (var (time, on) in creeps) if (i / fps >= time) director.Creeping = on;
                 if (bot != null && bot.Play(director, 1f / fps)) log.Append($" {director.Time:F2}s 跳びつく");
                 while (jumps.Count > 0 && i / fps >= jumps[0])
                 {
@@ -497,17 +503,30 @@ namespace Window.EditorTools
             Debug.Log($"[Shot] shots/{name}_film/ {frames} コマ");
         }
 
-        static void StageShot(string name)
+        static void StageShot(string name, string[] size)
         {
             UnityEditor.SceneManagement.EditorSceneManager.OpenScene($"Assets/DevData/{name}.unity");
             var cam = UnityEngine.Object.FindFirstObjectByType<Camera>();
-            var rt = new RenderTexture(1920, 1080, 24, RenderTextureFormat.ARGB32, RenderTextureReadWrite.sRGB);
+            int w = size != null ? int.Parse(size[0]) : 1920, h = size != null ? int.Parse(size[1]) : 1080;
+            var rt = new RenderTexture(w, h, 24, RenderTextureFormat.ARGB32, RenderTextureReadWrite.sRGB);
             cam.targetTexture = rt;
+            HuntMapView map = null;
+            if (Arg("-skillmap") != null)
+            {
+                string[] part = Arg("-skillmap").Split(',');
+                var net = new HuntNet();
+                net.Load(long.Parse(part[0]), part);
+                map = new HuntMapView(cam, rt.width, rt.height);
+                map.Show(net);
+                map.Advance(net, 0f);
+                Canvas.ForceUpdateCanvases();
+            }
             cam.Render();
+            map?.Dispose();
             var prev = RenderTexture.active;
             RenderTexture.active = rt;
-            var tex = new Texture2D(1920, 1080, TextureFormat.RGBA32, false);
-            tex.ReadPixels(new Rect(0, 0, 1920, 1080), 0, 0);
+            var tex = new Texture2D(w, h, TextureFormat.RGBA32, false);
+            tex.ReadPixels(new Rect(0, 0, w, h), 0, 0);
             RenderTexture.active = prev;
             cam.targetTexture = null;
             string path = $"shots/{name}_stage.png";
