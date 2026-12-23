@@ -139,7 +139,7 @@ namespace Window.App
         /// 人の入力で声を出す。受け付けたら true。ふだんは鳴き、別のネコが近くにいるときは威嚇する。
         /// 歩いている途中なら、足がそろう所まで歩いてから始める。空中と、跳び乗る・降りる・振り向くの最中は受け付けない。
         /// </summary>
-        public bool Call() => Want(Visitor != null && Visitor.Near(Body.X, RivalRange) ? CatClip.Hiss : CatClip.Meow);
+        public bool Call() => Want(Visitor != null && Visitor.Cat.Near(Body.X, RivalRange) ? CatClip.Hiss : CatClip.Meow);
 
         /// <summary>人の入力で威嚇する（相手がいなくても）。</summary>
         public bool Hiss() => Want(CatClip.Hiss);
@@ -200,7 +200,11 @@ namespace Window.App
                     if (!can) _wantHiss = false;
                     else if (Motion.Clip == CatClip.Idle || Ready(_wantCall) || Body.Blocked || Mathf.Abs(Body.Vx) < 0.02f)
                     {
-                        if (_wantCall == CatClip.Hiss) Motion.BeginHiss();
+                        if (_wantCall == CatClip.Hiss)
+                        {
+                            Motion.BeginHiss();
+                            if (Visitor != null && Visitor.Cat.Near(Body.X, RivalRange)) Visitor.Cat.Scare();
+                        }
                         else Motion.BeginMeow();
                         _wantHiss = false;
                     }
@@ -258,7 +262,7 @@ namespace Window.App
                 if (Stuck != 0) _stuckSide = Stuck;
                 _stuckShown = Mathf.MoveTowards(_stuckShown, Stuck != 0 ? 1f : 0f, Step * 5f);
 
-                Visitor?.Advance(Step, Body.X);
+                Visitor?.Cat.Advance(Step, Body.X, Motion.Facing);
                 if (Motion.Clip == _last) continue;
                 _last = Motion.Clip;
                 ClipChanged?.Invoke(_last);
@@ -363,7 +367,7 @@ namespace Window.App
             }
             float lineZ = _lane.At(Body.X);
             int first = sprites.Count;
-            Visitor?.Sprites(sprites);
+            Visitor?.Sprites(sprites, SoftBlob());
 
             // 影。足の下の面が目より十分低ければ、その面に体の形の影を落とす（太陽と反対の向きへ、高さに応じて伸びる）。
             // 目の高さに近い面（塀の上）は上面がほとんど見えないので、足元を暗くするだけにする

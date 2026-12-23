@@ -58,8 +58,6 @@ namespace Window.App
         public TextAsset roofData;
         public string visitorRoot = "Visitor";
         public float visitorRoofX = -4.0f;      // 待つ屋根の横位置
-        public float visitorWallX = -3.4f;      // 塀の上の着地点
-        public float visitorTriggerX = -5.4f;   // 主役がここを過ぎたら動き出す
 
         SplatCloud _cloud;
         TerrainGrid _terrain;
@@ -163,14 +161,9 @@ namespace Window.App
         {
             if (roofData == null || !Application.isPlaying) return null;
             var roofs = JsonUtility.FromJson<RoofData>(roofData.text);
-            CatClipData sit = CatClips.Load(visitorRoot + "/sit"), drop = CatClips.Load(visitorRoot + "/drop"),
-                up = CatClips.Load(visitorRoot + "/up"), stand = CatClips.Load(visitorRoot + "/stand");
-            if (roofs.edges == null || roofs.edges.Length == 0 || sit == null || drop == null || up == null || stand == null) return null;
-            float wx = visitorWallX;
-            return new CatVisitor(sit, drop, up, stand, metersPerPixel, new CatVisitor.Plan
-            {
-                Roof = roofs.Nearest(visitorRoofX), Wall = new Vector3(wx, _terrain.GroundBelow(wx, 3f), _lane.At(wx) + 0.05f), TriggerX = visitorTriggerX,
-            });
+            var clips = System.Array.ConvertAll(CatVisitor.Names, n => CatClips.Load($"{visitorRoot}/{n}"));
+            if (roofs.edges == null || roofs.edges.Length == 0 || System.Array.IndexOf(clips, null) >= 0) return null;
+            return new CatVisitor(clips, metersPerPixel, roofs.Nearest(visitorRoofX), _terrain, _lane);
         }
 
         void Update()

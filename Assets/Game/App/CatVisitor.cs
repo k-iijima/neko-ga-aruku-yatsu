@@ -23,146 +23,108 @@ namespace Window.App
     }
 
     /// <summary>
-    /// 奥の屋根で座って待ち、主役が近づくと、2段で塀の上へ来る別のネコ（試作）。
-    /// 1. 屋根から、塀の裏の庭へ跳び降りる。落ちていく途中で、塀の陰に入って見えなくなる。
-    /// 2. 少しして、塀の裏から塀の上へ跳び乗ってくる。前足と頭が先に塀の上に現れる。
-    /// 屋根から塀まで一跳びだと約5.5m で、実物のネコ（水平に 1.5〜2m）には跳べない。2段なら、どちらも跳べる距離になる。
-    /// 景色には奥行きがあるので、絵を塀より奥に置くだけで、塀の粒が手前に重なって隠す。隠すための処理は足していない。
+    /// 奥の屋根から塀の上へ来る別のネコの絵。動きの決まりは RivalCat、絵は tools/pack_visitor.py。
+    /// どの絵も、足の着く点が meta の cx, cy にそろえてあるので、その点を RivalCat の位置に当てるだけでよい。
+    /// 景色には奥行きがあるので、絵を塀の線より奥に置くだけで、塀の粒が手前に重なって隠す。隠すための処理は足していない。
     /// </summary>
     public sealed class CatVisitor
     {
-        const float FootSink = 0.012f;
-        const float Back = 0.25f;         // 軒先から、屋根の上へこれだけ入った所に座る（m）
-        const float Arc = 0.10f;          // 屋根を踏み切ってから、いちばん高い所までの高さ（m）
-        const float Forward = 1.6f;       // 屋根から跳び降りるとき、手前へ進む距離（m）
-        const float Garden = 1.1f;        // 塀の上端から、裏の庭の地面までの深さ（m）。見えない所なので目安
-        const float Behind = 0.35f;       // 塀の裏で構える位置の、塀の線からの奥行き（m）
-        const float Pause = 0.7f;         // 庭に降りてから、塀へ跳び乗るまでの間（秒）
-        const float Dissolve = 0.1f;
-        const float DropFrom = 0.10f, DropTakeOff = 0.26f, DropLand = 0.58f;   // 跳び降りる動きの、使い始め、踏み切り、着地（進み具合）
+        public static readonly string[] Names = { "wait", "drop", "climb", "sit", "rise", "leave" };
 
-        public struct Plan
+        const float EaveIn = 0.08f;       // 屋根の縁から、これだけ入った所に座る（m）
+        const float FootSink = 0.012f;    // 塀のふちが足の先を隠すように、体を下げる（CatDirector と同じ）
+        const float ShadeRoof = 0.30f, ShadeWall = 0.30f;
+
+        readonly CatClipData _wait, _drop, _climb, _sit, _rise, _leave;
+        readonly float _baseMpp;
+        readonly LaneData _lane;
+
+        public RivalCat Cat { get; }
+
+        /// <summary>clips は Names の順。</summary>
+        public CatVisitor(CatClipData[] clips, float baseMpp, RoofData.Edge roof, TerrainGrid terrain, LaneData lane)
         {
-            public RoofData.Edge Roof;    // 待つ屋根の縁
-            public Vector3 Wall;          // 塀の上の着地点（足元）
-            public float TriggerX;        // 主役のネコがここを過ぎたら動き出す
-        }
-
-        readonly CatClipData _sit, _drop, _up, _stand;
-        readonly CatPath _upPath;
-        readonly float _baseMpp, _rise, _fall, _dropLead, _upSeconds;
-        readonly Vector3 _roof, _garden, _crouch, _wall;
-        readonly float _triggerX;
-        float _time, _startAt = -1f;
-
-        public CatVisitor(CatClipData sit, CatClipData drop, CatClipData up, CatClipData stand, float baseMpp, Plan plan)
-        {
-            _sit = sit;
-            _drop = drop;
-            _up = up;
-            _stand = stand;
+            (_wait, _drop, _climb, _sit, _rise, _leave) = (clips[0], clips[1], clips[2], clips[3], clips[4], clips[5]);
             _baseMpp = baseMpp;
-            _triggerX = plan.TriggerX;
-            _wall = plan.Wall;
-            _roof = new Vector3(plan.Roof.x, plan.Roof.y + plan.Roof.slope * Back, plan.Roof.z + Back);
-            float ground = _wall.y - Garden;
-            _garden = new Vector3(_roof.x + 0.3f, ground, _roof.z - Forward);
-            // 屋根から庭まで落ちる時間は、重力で決まる
-            _rise = Mathf.Sqrt(2f * CatBody.Gravity * Arc);
-            _fall = _rise / CatBody.Gravity + Mathf.Sqrt(2f * (Arc + _roof.y - ground) / CatBody.Gravity);
-            // 構える所から踏み切りまでは、絵の空中のコマと同じ速さで回す
-            _dropLead = _fall * (DropTakeOff - DropFrom) / (DropLand - DropTakeOff);
-            // 塀の裏から跳び乗る。主役の「跳び乗る」と同じ動きと通り道を、塀の裏から始める
-            _upPath = up.Path(baseMpp);
-            _crouch = new Vector3(_wall.x - _upPath.NaturalDx, ground, _wall.z + Behind);
-            float peak = 1f;
-            foreach (float v in _upPath.V) peak = Mathf.Max(peak, v);
-            float ratio = Garden / Mathf.Max(0.01f, Mathf.Abs(_upPath.NaturalDy) * peak);
-            _upSeconds = _upPath.Duration * Mathf.Clamp(Mathf.Sqrt(ratio * _upPath.AirAccel / CatBody.Gravity), CatBody.MinPathScale, CatBody.MaxPathScale);
-        }
-
-        public void Advance(float dt, float catX)
-        {
-            _time += dt;
-            if (_startAt < 0f && catX >= _triggerX) _startAt = _time;
-        }
-
-        /// <summary>塀の上に来ていて、x から range（m）以内にいるか。</summary>
-        public bool Near(float x, float range)
-        {
-            if (_startAt < 0f) return false;
-            float landed = _time - _startAt - (_dropLead + _fall + Pause);
-            return landed > 0f && Mathf.Abs(_wall.x - x) < range;
-        }
-
-        public void Sprites(List<SplatSprite> sprites)
-        {
-            if (_startAt < 0f)
+            _lane = lane;
+            Cat = new RivalCat(new RivalCat.Plan
             {
-                Add(sprites, _sit, Loop(_sit, _time), _roof, 1f);
-                return;
-            }
-            float t = _time - _startAt;
-            int last = _drop.Frames.Count - 1;
-            if (t < _dropLead + _fall)
+                RoofX = roof.x, RoofY = roof.y + roof.slope * EaveIn, RoofZ = roof.z + EaveIn,
+                Top = x => terrain.GroundBelow(x, 3f) + lane.LipAt(x) - FootSink, Line = x => lane.At(x) + CatDirector.FootBack,
+                WaitSeconds = (_wait.Frames.Count - 1) / _wait.Fps, SitSeconds = (_sit.Frames.Count - 1) / _sit.Fps,
+                LeapSeconds = _drop.Meta.duration, LeapAir = _drop.Meta.duration * _drop.Meta.air_from,
+                ClimbSeconds = _climb.Meta.duration, ClimbUp = _climb.Meta.duration * _climb.Meta.air_to, RiseSeconds = _rise.Meta.duration, LeaveLow = _leave.Meta.duration * _leave.Meta.air_to,
+                LeaveSeconds = _leave.Meta.duration, LeaveAir = _leave.Meta.duration * _leave.Meta.air_from,
+            });
+        }
+
+        /// <summary>shade は、足元を暗くする柔らかい丸。</summary>
+        public void Sprites(List<SplatSprite> sprites, Texture2D shade)
+        {
+            float t = Cat.Time, lit = _lane.LightAt(Cat.X);
+            switch (Cat.Now)
             {
-                // 屋根の上で構え、手前へ跳び降りる。庭に着く頃には、塀の陰に入っている
-                Vector3 at = _roof;
-                float p;
-                if (t < _dropLead) p = Mathf.Lerp(DropFrom, DropTakeOff, t / _dropLead);
-                else
+                case RivalCat.Act.Waiting:
+                    Shade(sprites, shade, ShadeRoof, 0.34f, 1f);
+                    Add(sprites, _wait, Swing(_wait, t), 1f);
+                    break;
+                case RivalCat.Act.Leaping:
                 {
-                    float sec = t - _dropLead;
-                    p = Mathf.Lerp(DropTakeOff, DropLand, sec / _fall);
-                    at = Vector3.Lerp(_roof, _garden, sec / _fall);
-                    at.y = Mathf.Max(_garden.y, _roof.y + _rise * sec - 0.5f * CatBody.Gravity * sec * sec);
+                    float air = _drop.Meta.duration * _drop.Meta.air_from;
+                    // 空中の絵は、落ちる時間いっぱいに広げる
+                    float p = t < air ? t / _drop.Meta.duration : Mathf.Lerp(_drop.Meta.air_from, 1f, (t - air) / Cat.FallSeconds);
+                    Shade(sprites, shade, ShadeRoof * Mathf.Clamp01(1f - (t - air) * 8f), 0.34f, 1f);
+                    Add(sprites, _drop, At(_drop, p), 1f);
+                    break;
                 }
-                if (t < Dissolve) Add(sprites, _sit, Loop(_sit, _startAt), _roof, 1f);
-                Add(sprites, _drop, Mathf.RoundToInt(p * last), at, Mathf.Clamp01(t / Dissolve));
-                return;
+                case RivalCat.Act.Climbing:
+                    Shade(sprites, shade, ShadeWall * Mathf.InverseLerp(0.5f, 0.8f, t / _climb.Meta.duration), 0.32f, lit);
+                    Add(sprites, _climb, At(_climb, t / _climb.Meta.duration), lit);
+                    break;
+                case RivalCat.Act.Sitting:
+                    Shade(sprites, shade, ShadeWall, 0.32f, lit);
+                    Add(sprites, _sit, Swing(_sit, t), lit);
+                    break;
+                case RivalCat.Act.Rising:
+                    Shade(sprites, shade, ShadeWall, 0.32f, lit);
+                    Add(sprites, _rise, At(_rise, t / _rise.Meta.duration), lit);
+                    break;
+                case RivalCat.Act.Leaving:
+                    Shade(sprites, shade, ShadeWall * Mathf.Clamp01(1f - (t - _leave.Meta.duration * _leave.Meta.air_from) * 8f), 0.32f, lit);
+                    Add(sprites, _leave, At(_leave, t / _leave.Meta.duration), lit);
+                    break;
             }
-            t -= _dropLead + _fall + Pause;
-            if (t < 0f) return;         // 塀の裏にいて、見えない
-            if (t < _upSeconds)
-            {
-                float p = t / _upSeconds;
-                _upPath.Sample(p, out float u, out float v);
-                float over = v > 1f ? 1f + (v - 1f) * Mathf.Min(1f, CatBody.MaxOvershoot / Mathf.Max(1e-3f, (v - 1f) * Garden)) : v;
-                // 奥行きは、足が面を離れている間に、塀の裏から塀の線の上へ寄せる
-                float near = Mathf.InverseLerp(_up.Meta.air_from, _up.Meta.air_to, p);
-                var body = new Vector3(_crouch.x + _upPath.NaturalDx * u, _crouch.y + Garden * over, Mathf.Lerp(_crouch.z, _wall.z, near));
-                int n = _up.Frames.Count, frame = Mathf.Min(n - 1, Mathf.RoundToInt(p * (n - 1)));
-                // 足が着いている間は、いちばん下の足を面（始めは庭、終わりは塀の上）に合わせる。空中は重心で置く
-                bool planted = p < _up.Meta.air_from || p > _up.Meta.air_to;
-                float surface = p < 0.5f ? _crouch.y : _wall.y;
-                float mpp = _up.Mpp(_baseMpp);
-                float centre = _stand.Meta.cy * _stand.Mpp(_baseMpp);
-                float bottom = planted ? surface - (_up.Meta.cy - _up.Meta.foot_px[frame]) * mpp : body.y + centre - _up.Meta.cy * mpp;
-                Place(sprites, _up, frame, body.x, bottom, body.z, 1f);
-                return;
-            }
-            float since = t - _upSeconds;
-            Add(sprites, _stand, Loop(_stand, since), _wall, 1f);
         }
 
-        static int Loop(CatClipData clip, float time) => Mathf.FloorToInt(time * clip.Fps) % clip.Frames.Count;
+        static int At(CatClipData clip, float p) => Mathf.Clamp(Mathf.RoundToInt(p * (clip.Frames.Count - 1)), 0, clip.Frames.Count - 1);
 
-        /// <summary>いちばん下の足を、足元の位置（at）に合わせて置く。</summary>
-        void Add(List<SplatSprite> sprites, CatClipData clip, int frame, Vector3 at, float alpha)
+        /// <summary>端まで行ったら逆向きに戻す（見回す、しっぽを揺らすといった小さな動きなので、逆に回しても不自然でない）。</summary>
+        static int Swing(CatClipData clip, float time)
         {
-            float mpp = clip.Mpp(_baseMpp);
-            bool centred = clip.Meta.foot_px != null && clip.Meta.foot_px.Length == clip.Frames.Count;
-            Place(sprites, clip, frame, at.x, centred ? at.y - (clip.Meta.cy - clip.Meta.foot_px[frame]) * mpp : at.y, at.z, alpha);
+            int n = clip.Frames.Count, k = n > 1 ? Mathf.FloorToInt(time * clip.Fps) % (2 * n - 2) : 0;
+            return k < n ? k : 2 * n - 2 - k;
         }
 
-        void Place(List<SplatSprite> sprites, CatClipData clip, int frame, float x, float bottom, float z, float alpha)
+        /// <summary>足の着く点を Cat の位置に当てて置く。左を向くときは、その点を軸に左右反転する。</summary>
+        void Add(List<SplatSprite> sprites, CatClipData clip, int frame, float lit)
         {
             var tex = clip.Frames[frame];
             float mpp = clip.Mpp(_baseMpp), w = tex.width * mpp, h = tex.height * mpp;
             sprites.Add(new SplatSprite
             {
-                Texture = tex, Tint = new Color(1f, 1f, 1f, alpha), Size = new Vector2(w, h),
-                Position = new Vector3(x - clip.Meta.cx * mpp + w * 0.5f, bottom - FootSink, z),
+                Texture = tex, Tint = new Color(lit, lit, lit, 1f), Size = new Vector2(w * Cat.Facing, h),
+                Position = new Vector3(Cat.X + (w * 0.5f - clip.Meta.cx * mpp) * Cat.Facing, Cat.Y - clip.Meta.cy * mpp, Cat.Z),
+            });
+        }
+
+        /// <summary>足の下の暗がり。これがないと、瓦や塀の上に浮いて見える。</summary>
+        void Shade(List<SplatSprite> sprites, Texture2D shade, float strength, float width, float lit)
+        {
+            if (strength <= 0.01f) return;
+            sprites.Add(new SplatSprite
+            {
+                Texture = shade, Tint = new Color(0f, 0f, 0f, strength * lit), Size = new Vector2(width, 0.045f),
+                Position = new Vector3(Cat.X + 0.05f * Cat.Facing, Cat.Y - 0.02f, Cat.Z + 0.01f),
             });
         }
     }

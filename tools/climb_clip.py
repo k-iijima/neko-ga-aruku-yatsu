@@ -53,7 +53,7 @@ CLIPS = {
     "jumpup": dict(video="cat_5_stepup", stage="stepup", shape="up", first=30, ground=56, flight=66, last=116, pull=(56, 67), air_to=68,
                     speed=[(46, 2.0), (74, 1.4), (116, 5.0)], reach=0.3, touch=30e-4),
     "jumpdown": dict(video="cat_5_stepdown3", stage="stepdown2", shape="down", first=4, ground=44, flight=72, last=98, air_to=78,
-                     speed=[(12, 1.8), (24, 2.4), (46, 2.2), (70, 3.0), (86, 2.2), (98, 3.0)], reach=-0.26),
+                     speed=[(12, 1.8), (24, 2.4), (46, 2.2), (70, 3.0), (86, 2.2), (98, 3.0)], reach=-0.26, plain=(30, 48)),
     "jumpover": dict(video="cat_5_pounce", stage="flat", shape="flat", first=42, ground=51, flight=68, last=79, air_to=70,
                     speed=[(50, 1.5), (68, 1.0), (79, 1.2)], reach=0.0),
     "scramble": dict(video="cat_5_climb", stage="wall", shape="up", first=2, ground=49, flight=60, last=134, pull=(99, 124), air_to=124,
@@ -61,6 +61,8 @@ CLIPS = {
     "slip": dict(video="cat_5_slipwall", stage="wall", shape="slip", first=2, ground=53, flight=66, hang=80, rise=104, last=132, air_to=104,
                     speed=[(28, 3.0), (40, 2.0), (66, 1.0), (80, 1.2), (104, 2.0), (132, 1.6)], reach=1.4),
 }
+# plain（出力のコマの範囲）では、間を埋めたコマを使わず、前のコマをそのまま使う。降りるときはしっぽが速く振れて、
+# 間の絵ではしっぽがちぎれる
 TOUCH = 6e-4                     # 段に重なってよい面積（平方m）。足先やしっぽの先が面に触れる分
 SLIP_SHORT = 0.12                # 届かずに落ちる動きで、前足が面の上端に足りない高さ（m）。CatDirector の PawShort と同じにする
 FLAT_LENGTH = 0.9                # 平らな所で跳ぶ動きの、通り道の目安にする距離（m）。CatPilot.BoundLength と同じにする
@@ -186,7 +188,12 @@ def main() -> None:
         marks.append(points(t) * s - crop + (ox, oy))
     # コマの間を埋めて 2倍にする（画面は 1秒60回描く。1秒24コマのままだと、がたつく）
     frames = [unpremultiply(f) for f in between([premultiply(f) for f in picked], 2, False)]
-    stamps = np.interp(np.arange(len(frames)) / 2.0, np.arange(len(times)), times)
+    at = np.arange(len(frames)) / 2.0
+    if "plain" in c:
+        lo, hi = c["plain"]
+        at[lo:hi + 1] = np.floor(at[lo:hi + 1])
+        frames = [frames[int(t * 2)] for t in at]
+    stamps = np.interp(at, np.arange(len(times)), times)
 
     # 枠を体の範囲まで切り詰める
     boxes = [cv2.boundingRect((f[..., 3] > 128).astype(np.uint8)) for f in frames]
@@ -196,7 +203,6 @@ def main() -> None:
     w = np.array([weights(c, t) for t in stamps])
     # 間を埋めたコマの点は、前後のコマの点の間を取る。絵の左下からの画素に直す（x は左から、y は下から）
     marks = np.array(marks)
-    at = np.arange(len(frames)) / 2.0
     marks = np.stack([[np.interp(at, np.arange(len(times)), marks[:, k, j]) for j in range(2)] for k in range(3)])   # 点, 軸, コマ
     height = frames[0].shape[0]
     anchors = [np.stack([marks[k, 0] - x0, height - 1 - (marks[k, 1] - y0)], axis=1) for k in range(3)]

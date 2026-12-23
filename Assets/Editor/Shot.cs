@@ -39,7 +39,7 @@ namespace Window.EditorTools
     ///   -digterrain "x0,y0,x1,y1" -phys で、当たり判定だけを掘る（今の舞台にない高さの段を試す）
     ///   -jumps "3.2,7"           -phys で、その秒に跳ぶ入力を入れる
     ///   -moves "0:1,6:0,8:-1"    -phys で、その秒から進む向きを変える（右 1、左 -1、止まる 0）。なければ右へ歩き続ける
-    ///   -visitor "フォルダ,屋根x,着地x,きっかけx"   -phys で、奥の屋根から別のネコを跳び乗らせる（試作）
+    ///   -visitor "フォルダ,屋根x"   -phys で、奥の屋根から別のネコを来させる
     ///   -hiss 3                  -phys で、その秒に声を出させる
     ///   -from 28                 -phys で、その秒までは進めるだけで、絵を書き出さない（長く止まった後の仕草を撮るとき）
     ///   -wires 1                 -phys で、描き足す電線を描く
@@ -346,15 +346,13 @@ namespace Window.EditorTools
             });
             if (Arg("-visitor") != null)
             {
-                // -visitor "絵のフォルダ,屋根のx,着地x,立ち上がるきっかけのx"。フォルダの下に sit、drop、up、stand（tools/pack_visitor.py）。
+                // -visitor "絵のフォルダ,屋根のx"。フォルダの下は tools/pack_visitor.py の出力。
                 // 屋根の縁は、tools/splat_roofs.py が拾った中から近い物を使う
                 string[] v = Arg("-visitor").Split(',');
-                float wx = Num(v[2]);
                 var roofs = JsonUtility.FromJson<RoofData>(File.ReadAllText($"Assets/DevData/{name}.roofs.json"));
                 var roof = roofs.Nearest(Num(v[1]));
                 Debug.Log($"[Shot] 屋根の縁 x{roof.x:F2} 高さ{roof.y:F2} 奥行き{roof.z:F2} 勾配{roof.slope:F2}");
-                director.Visitor = new CatVisitor(LoadClip(v[0] + "/sit"), LoadClip(v[0] + "/drop"), LoadClip(v[0] + "/up"), LoadClip(v[0] + "/stand"), Num(a[2]),
-                    new CatVisitor.Plan { Roof = roof, Wall = new Vector3(wx, terrain.GroundBelow(wx, 3f), lane.At(wx) + 0.05f), TriggerX = Num(v[3]) });
+                director.Visitor = new CatVisitor(Array.ConvertAll(CatVisitor.Names, n => LoadClip($"{v[0]}/{n}")), Num(a[2]), roof, terrain, lane);
             }
             var log = new System.Text.StringBuilder();
             director.ClipChanged = c => log.Append($" {director.Time:F2}s {c}@x{director.Body.X:F1},y{director.Body.Y:F2}");
@@ -393,6 +391,7 @@ namespace Window.EditorTools
             var jumps = new List<float>();
             if (Arg("-jumps") != null) foreach (string j in Arg("-jumps").Split(',')) jumps.Add(Num(j));
             int stuck = 0;
+            var rival = RivalCat.Act.Waiting;
             float saveFrom = Num(Arg("-from") ?? "0");
             var sprites = new List<SplatSprite>();
             for (int i = 0; i < frames; i++)
@@ -402,6 +401,11 @@ namespace Window.EditorTools
                 {
                     log.Append($" {director.Time:F2}s 跳ぶ入力→{(director.Jump() ? "跳んだ" : "受け付けない")}@x{director.Body.X:F1}");
                     jumps.RemoveAt(0);
+                }
+                if (director.Visitor != null && director.Visitor.Cat.Now != rival)
+                {
+                    rival = director.Visitor.Cat.Now;
+                    log.Append($" {director.Time:F2}s 別のネコ:{rival}@{director.Visitor.Cat.X:F1}、主役@x{director.Body.X:F1}");
                 }
                 if (director.Stuck != stuck)
                 {
