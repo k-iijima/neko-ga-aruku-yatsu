@@ -230,24 +230,44 @@
     "seconds": 5.0,
     "prompt": "A brown-eared bulbul calling twice from a garden tree in Japan: loud shrill squeaky 'hiii-yo, hiii-yo', with a pause of a second and a half between the two calls. Clear and in the foreground, clean recording with a silent background, no noise, no hiss, no music, no human voices, no traffic, no other birds, no other sounds."
   },
-  "music_sneak": {
+  "music_sneak_a": {
     "kind": "music",
     "seconds": 30,
     "prompt": "Absurdly over-serious epic heist music for a house cat stalking a mouse on a garden wall. Tiptoeing pizzicato strings and low staccato bassoon over a slow, suspenseful timpani heartbeat, deep cellos, a distant wordless male choir murmuring as if the fate of the world were at stake. 90 BPM, D minor, steady level, no climax, no ending: it must loop seamlessly. Played completely straight like a blockbuster film score, never cartoonish. Instrumental."
   },
-  "music_pounce": {
+  "music_sneak_b": {
+    "kind": "music",
+    "seconds": 30,
+    "prompt": "Absurdly over-serious stealth music for a house cat stalking a mouse on a garden wall, in the style of a grand samurai epic: slow deep taiko heartbeat, tense low shamisen ostinato, breathy shakuhachi phrases, dark sustained cellos and a murmuring wordless male choir. 90 BPM, D minor, steady level, no climax, no ending: it must loop seamlessly. Played completely straight, never cartoonish. Instrumental."
+  },
+  "music_pounce_a": {
     "kind": "music",
     "seconds": 4,
     "prompt": "One gigantic slow-motion action-movie impact for a cat leaping through the air: a sudden full wordless choir and brass chord in D minor, huge taiko hit on the first beat, held and swelling with rushing strings, cut off sharply at the end. Starts immediately, no intro. Ridiculously grand, played completely straight. Instrumental."
   },
-  "music_catch": {
+  "music_pounce_b": {
+    "kind": "music",
+    "seconds": 4,
+    "prompt": "One colossal kabuki-meets-opera impact for a cat leaping through the air in slow motion: on the first beat a huge taiko strike with a full wordless choir shouting one enormous sustained chord in D minor, low brass and racing strings swelling upward, cut off sharply at the end. Starts immediately, no intro. Ridiculously grand, played completely straight. Instrumental."
+  },
+  "music_catch_a": {
     "kind": "music",
     "seconds": 6,
     "prompt": "Ridiculously triumphant orchestral victory fanfare for a cat that has just caught a mouse: blazing trumpets and horns, full wordless choir in D major, cymbal crash and timpani roll on the first beat, a short heroic four-bar phrase ending on one enormous final chord. Starts immediately, no intro. As grand as an Olympic coronation, played completely straight. Instrumental."
   },
-  "music_face": {
+  "music_catch_b": {
+    "kind": "music",
+    "seconds": 6,
+    "prompt": "Ridiculously triumphant victory finale for a cat that has just caught a mouse: on the first beat a cymbal crash, thundering taiko and timpani, full pipe organ and a wordless choir singing a hallelujah-like phrase in D major with blazing trumpets, ending on one enormous final chord. Starts immediately, no intro. As grand as the end of an opera, played completely straight. Instrumental."
+  },
+  "music_face_a": {
     "kind": "music",
     "seconds": 20,
     "prompt": "Solemn, sacred music for a shrine devoted to the face of a cat: pipe organ and a slow wordless choir in D major, soft temple bells, warm reverent strings. 70 BPM, calm, steady level, no climax, no ending: it must loop seamlessly. Overwhelmingly holy, played completely straight. Instrumental."
+  },
+  "music_face_b": {
+    "kind": "music",
+    "seconds": 20,
+    "prompt": "Solemn, sacred music for a shrine devoted to the face of a cat, in the style of ancient Japanese court music blended with a cathedral choir: shimmering sho mouth organ clusters, a slow wordless choir in D major, soft temple bells, gentle koto notes, warm strings. 70 BPM, calm, steady level, no climax, no ending: it must loop seamlessly. Overwhelmingly holy, played completely straight. Instrumental."
   }
 }

@@ -365,12 +365,17 @@ namespace Window.EditorTools
             var log = new System.Text.StringBuilder();
             director.ClipChanged = c => log.Append($" {director.Time:F2}s {c}@x{director.Body.X:F1},y{director.Body.Y:F2}");
             // 鳴る音を記録する。tools/film_sound.py が、これを読んで動画に音を付ける。周りの音の間合いは、-seed で変わる
+            // 秒は動画の時刻。跳びつく間はスローになるので、場面の時刻（director.Time）とはずれる
             var heard = new System.Text.StringBuilder();
+            float filmed = 0f;
             var plan = new SoundPlan((int)Num(Arg("-seed") ?? "1"))
             {
-                Play = s => heard.Append(FormattableString.Invariant($" {director.Time + s.Delay:F3}/{s.Name}/{s.Volume:F3}/{s.Pitch:F3}/{s.Pan:F2}/{s.PanTo:F2}")),
+                Play = s => heard.Append(FormattableString.Invariant($" {filmed + s.Delay:F3}/{s.Name}/{s.Volume:F3}/{s.Pitch:F3}/{s.Pan:F2}/{s.PanTo:F2}")),
             };
             director.Foley.Cue = plan.On;
+            // 音楽は、大きさがコマごとに変わるので、コマごとに残す（名前/頭から鳴らした回数/大きさ）。-musicset 1 で b の組
+            var music = new MusicPlan();
+            var played = new System.Text.StringBuilder();
             Debug.Log($"[Shot] 等倍での速さ: 歩き {director.Motion.WalkNaturalSpeed:F2} m/s、走り {director.Motion.RunNaturalSpeed:F2} m/s。車は {kmh / 3.6f:F2} m/s");
             director.Butterfly.Happened = what => log.Append($" {director.Time:F2}s {what}");
             // -moves "0:1,6:0,7.5:-1" は、その秒から進む向き（右 1、左 -1、止まる 0）を変える。なければ右へ歩き続ける
@@ -444,8 +449,17 @@ namespace Window.EditorTools
                     director.Call();
                     hissAt = -1f;
                 }
+                filmed = i / fps;
                 director.Advance(1f / fps);
                 plan.Advance(director.Motion, 1f / fps);
+                if (director.Hunt != null)
+                {
+                    var cue = director.Hunt.Music(director.Body);
+                    cue.Round = (int)Num(Arg("-musicset") ?? "0");
+                    music.Advance(cue, 1f / fps);
+                    foreach (var t in music.Tracks)
+                        if (t.Volume > 0f) played.Append(FormattableString.Invariant($" {i}/{t.Name}/{t.Starts}/{t.Volume:F3}"));
+                }
                 var view = director.View(1920, 1080, i == 0 ? 0f : 1f / fps);
                 view.ShutterTravel = baseView.ShutterTravel;
                 view.Now = i / fps;
@@ -500,6 +514,7 @@ namespace Window.EditorTools
             if (trace != null) File.WriteAllText(Arg("-trace"), trace.ToString());
             Debug.Log($"[Shot] 動きの移り変わり:{log}");
             Debug.Log($"[Shot] 音:{heard}");
+            Debug.Log($"[Shot] 曲:{fps.ToString(CultureInfo.InvariantCulture)}{played}");
             Debug.Log($"[Shot] shots/{name}_film/ {frames} コマ");
         }
 

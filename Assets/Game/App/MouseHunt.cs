@@ -63,6 +63,12 @@ namespace Window.App
 
         bool Soaring(CatBody body) => _pouncing && _aimed && body.Maneuver == CatManeuver.JumpOver && body.ManeuverProgress > SlowFrom && body.ManeuverProgress < SlowTo;
 
+        /// <summary>音楽を決めるための、狩りの様子。</summary>
+        public MusicCue Music(CatBody body) => new MusicCue
+        {
+            Prey = Mouse.Settled, Stared = Mouse.Now == Mouse.Act.Watching, Pouncing = _pouncing && _aimed, Soaring = Soaring(body), Caught = Mouse.Caught,
+        };
+
         /// <summary>時間の進む速さ。獲物へ跳びつく空中だけ、大げさにスローにする。</summary>
         public float TimeScale(CatBody body) => Soaring(body) ? Slow : 1f;
 

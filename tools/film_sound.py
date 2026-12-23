@@ -42,14 +42,43 @@ def mix(shots: list[list[str]], start: float, seconds: float) -> np.ndarray:
     return out
 
 
+def add_music(out: np.ndarray, lines: list[str], start: float) -> None:
+    """曲を重ねる。記録は、コマごとの「コマ/名前/頭から鳴らした回数/大きさ」。音が消えている間は止まり、続きから鳴る（MusicPlayer と同じ）。"""
+    fps, *cells = lines[-1].split(":", 1)[1].split()
+    step = RATE / float(fps)
+    playing: dict[str, tuple[str, int, float, int]] = {}      # 曲の種類 → 鳴らし始めの印、使った長さ、直前の大きさ、直前のコマ
+    for frame, name, starts, volume in (c.split("/") for c in cells):
+        frame, volume = int(frame), float(volume)
+        x = load(name)
+        mark, used, last, before = playing.get(name, ("", 0, 0.0, -9))
+        if mark != starts:
+            used, last = 0, 0.0 if volume < 0.5 else volume
+        elif frame != before + 1:
+            last = 0.0
+        a, b = round(frame * step), round((frame + 1) * step)
+        pos = used + np.arange(b - a)
+        loop = any(k in name for k in ("sneak", "face"))
+        part = x[pos % len(x)] if loop else np.where((pos < len(x))[:, None], x[np.minimum(pos, len(x) - 1)], 0)
+        i = a - round(start * RATE)
+        gain = np.linspace(last, volume, b - a)[:, None]
+        lo, hi = max(0, -i), min(b - a, len(out) - i)
+        if lo < hi:
+            out[i + lo:i + hi] += (part * gain)[lo:hi]
+        playing[name] = (starts, used + b - a, volume, frame)
+
+
 def attach(film: Path, start: float, out: Path) -> bool:
-    lines = [s for s in (ROOT / "Logs/shot.log").read_text(encoding="utf-8", errors="replace").splitlines() if s.startswith("[Shot] 音:")]
+    log = (ROOT / "Logs/shot.log").read_text(encoding="utf-8", errors="replace").splitlines()
+    lines = [s for s in log if s.startswith("[Shot] 音:")]
     if not lines:
         return False
     shots = [s.split("/") for s in lines[-1].split(":", 1)[1].split()]
     seconds = float(subprocess.run(["ffprobe", "-v", "error", "-show_entries", "format=duration", "-of", "csv=p=0", str(film)],
                                    capture_output=True, check=True, text=True).stdout)
     x = mix(shots, start, seconds)
+    music = [s for s in log if s.startswith("[Shot] 曲:")]
+    if music:
+        add_music(x, music, start)
     if np.abs(x).max() > 1:
         print(f"film_sound: 音が割れる所がある（最大 {np.abs(x).max():.2f}）")
     subprocess.run(["ffmpeg", "-v", "error", "-y", "-i", str(film), "-f", "f32le", "-ar", str(RATE), "-ac", "2", "-i", "-", "-c:v", "copy", "-c:a", "aac", "-b:a", "192k",

@@ -1,4 +1,4 @@
-"""生成した音（Assets/Generated/sfx/、tools/make_assets.py）から使う所を切り出し、大きさをそろえて Assets/Art/Audio/ に置く。
+"""生成した音（Assets/Generated/sfx/ と music/、tools/make_assets.py）から使う所を切り出し、大きさをそろえて Assets/Art/Audio/ に置く。
 
     python tools/sounds.py        # 全部作り直す（課金なし）
 
@@ -15,7 +15,7 @@ from scipy.ndimage import uniform_filter1d
 from scipy.signal import butter, sosfiltfilt
 
 ROOT = Path(__file__).resolve().parent.parent
-SOURCE, OUT = ROOT / "Assets/Generated/sfx", ROOT / "Assets/Art/Audio"
+SOURCE, OUT = ROOT / "Assets/Generated", ROOT / "Assets/Art/Audio"
 RATE = 44100
 PEAK = 0.70          # 短い音の、いちばん大きい所
 LOOP_FADE = 2.0      # くり返す音の、終わりと始めを重ねる秒数
@@ -47,7 +47,8 @@ CUTS = {
 
 
 def load(name: str) -> np.ndarray:
-    raw = subprocess.run(["ffmpeg", "-v", "error", "-i", str(SOURCE / f"{name}.mp3"), "-f", "f32le", "-ac", "2", "-ar", str(RATE), "-"],
+    kind = "music" if name.startswith("music_") else "sfx"
+    raw = subprocess.run(["ffmpeg", "-v", "error", "-i", str(SOURCE / kind / f"{name}.mp3"), "-f", "f32le", "-ac", "2", "-ar", str(RATE), "-"],
                          capture_output=True, check=True).stdout
     return np.frombuffer(raw, np.float32).reshape(-1, 2).astype(np.float64)
 
@@ -93,7 +94,55 @@ def town() -> np.ndarray:
     return body
 
 
+class Tune(NamedTuple):
+    level: float              # 350Hz より上の、平均の大きさ（dB）。スマホのスピーカーで聞こえるのは、ほぼここだけ
+    start: float = 0.0        # くり返す曲の、使い始めの小節の頭（秒）
+    length: float = 0.0       # くり返す長さ（秒）。小節の整数倍。0 なら、くり返さない
+    end: float = 0.0          # くり返さない曲の、終わり（秒）
+    seam: float = 0.03        # 継ぎ目で重ねる秒数
+    warm: float = 0.0         # 太鼓の低い音の倍音を足す量。小さなスピーカーでも、打った所が分かるようにする
+
+
+BAR_SNEAK, BAR_FACE = 240 / 90, 240 / 70      # 1小節の秒数（90拍、70拍）
+TUNES = {
+    # a は初めの4小節が太鼓だけなので、弦が入る所から使う。b は終わりの2小節で消えていくので、その前まで
+    "music_sneak_a": Tune(-27, 4 * BAR_SNEAK, 6 * BAR_SNEAK, warm=0.5),
+    "music_sneak_b": Tune(-25, 1 * BAR_SNEAK, 8 * BAR_SNEAK, warm=0.2),
+    # 和音が A A B B と並び、5小節目で A に戻る
+    "music_face_a": Tune(-23, 0.4, 4 * BAR_FACE, seam=0.35),
+    "music_face_b": Tune(-22, 0.4, 4 * BAR_FACE, seam=0.35),
+    "music_pounce_a": Tune(-17, end=3.2),
+    "music_pounce_b": Tune(-17, end=2.6),
+    "music_catch_a": Tune(-15.5, end=5.5),
+    "music_catch_b": Tune(-16, end=5.0),
+}
+
+
+def tune(name: str, t: Tune) -> np.ndarray:
+    x = load(name)
+    if t.warm:
+        low = band(x, 0, 250)
+        x = band(x, 120, 0) + t.warm * band(np.tanh(low * 5 / np.abs(low).max()), 300, 2500)
+    high = band(x, 350, 0)
+    loud = high if t.length else high[:round(1.5 * RATE)]
+    x = x * 10 ** (t.level / 20) / np.sqrt((loud ** 2).mean())
+    over = np.abs(x) > 0.6                                     # 飛び出した所だけ、0.92 までに丸める
+    x[over] = np.sign(x[over]) * (0.6 + 0.32 * np.tanh((np.abs(x[over]) - 0.6) / 0.32))
+    if not t.length:
+        x = x[:round(t.end * RATE)].copy()
+        n = round(0.6 * RATE)
+        x[-n:] *= np.linspace(1, 0, n)[:, None]
+        return x
+    a, n = round(t.start * RATE), round(t.seam * RATE)
+    body = x[a:a + round(t.length * RATE)].copy()
+    k = np.linspace(0, np.pi / 2, n)[:, None]
+    body[-n:] = body[-n:] * np.cos(k) + x[a - n:a] * np.sin(k)
+    return body
+
+
 OUT.mkdir(parents=True, exist_ok=True)
 for name, c in CUTS.items():
     save(name, cut(c))
 save("amb_town", town())
+for name, t in TUNES.items():
+    save(name, tune(name, t))

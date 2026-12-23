@@ -16,6 +16,7 @@ namespace Window.App
         MouseHunt _hunt;
         HuntMapView _view;
         bool _held;
+        int _round = -1;
 
         HuntStage(Camera camera, MouseArt art, HuntShow show)
         {
@@ -44,7 +45,17 @@ namespace Window.App
             _hunt = new MouseHunt(_art, _show, _net, seed) { Scored = Save };
             _hunt.Mouse.Carry(_store.Caught, streak, _store.Escaped);
             Leaving = false;
+            _round++;
             return _hunt;
+        }
+
+        /// <summary>音楽を決めるための、今の様子。</summary>
+        public MusicCue Music(CatBody body)
+        {
+            var cue = _hunt.Music(body);
+            cue.Map = MapOpen;
+            cue.Round = _round;
+            return cue;
         }
 
         void Save() => _store.Save(_net, _hunt.Mouse);

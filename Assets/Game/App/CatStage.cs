@@ -77,6 +77,8 @@ namespace Window.App
         Vector2 _stickOrigin, _stickNow;
         SoundPlan _plan;
         SoundPlayer _sound;
+        MusicPlan _musicPlan;
+        MusicPlayer _music;
         Texture2D _hissIcon, _jumpIcon, _discIcon;
         readonly List<SplatSprite> _sprites = new List<SplatSprite>(96);
         WireSet _wires;
@@ -118,6 +120,8 @@ namespace Window.App
                 if (FindFirstObjectByType<AudioListener>() == null) gameObject.AddComponent<AudioListener>();
                 _sound = new SoundPlayer(transform, sounds);
                 _plan = new SoundPlan(System.Environment.TickCount) { Play = _sound.Play };
+                _musicPlan = new MusicPlan();
+                _music = new MusicPlayer(transform, sounds, _musicPlan);
             }
 
             Restart();
@@ -132,6 +136,8 @@ namespace Window.App
             _sound?.Dispose();
             _sound = null;
             _plan = null;
+            _music?.Dispose();
+            _music = null;
             _cloud?.Dispose();
             _cloud = null;
             _director = null;
@@ -183,6 +189,7 @@ namespace Window.App
                 // 強化の画面を開いている間は、場面を止める。音は続ける
                 _stickFinger = NoFinger;
                 _sound?.Advance(Time.deltaTime);
+                Music();
                 if (_hunt.Leaving) Restart();
                 return;
             }
@@ -190,6 +197,7 @@ namespace Window.App
             _director.Advance(Mathf.Min(Time.deltaTime, 0.1f));
             _plan?.Advance(_director.Motion, Time.deltaTime);
             _sound?.Advance(Time.deltaTime);
+            Music();
             // 景色はくり返さないので、右の端まで歩いて、まだ右へ進もうとしていたら、頭に戻る（仮）。右へは歩き続けられる
             // 戻る前に、強化の画面を開く。狙えるネズミがまだ先にいる間は、待つ
             if (loopAtEnd && _director.AtEnd > 0 && _director.Move > 0 && _director.Body.Grounded && _director.Body.Maneuver == CatManeuver.None
@@ -198,6 +206,13 @@ namespace Window.App
                 if (_hunt != null) _hunt.OpenMap();
                 else Restart();
             }
+        }
+
+        void Music()
+        {
+            if (_music == null || _hunt == null) return;
+            _musicPlan.Advance(_hunt.Music(_director.Body), Time.deltaTime);
+            _music.Apply();
         }
 
         /// <summary>

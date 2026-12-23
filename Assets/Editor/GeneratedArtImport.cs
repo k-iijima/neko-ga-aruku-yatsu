@@ -16,7 +16,7 @@ namespace Window.EditorTools
             var audio = (AudioImporter)assetImporter;
             var settings = audio.defaultSampleSettings;
             settings.preloadAudioData = true;
-            settings.loadType = assetPath.Contains("/amb_town") || assetPath.Contains("/amb_car") ? AudioClipLoadType.CompressedInMemory : AudioClipLoadType.DecompressOnLoad;
+            settings.loadType = assetPath.Contains("/amb_town") || assetPath.Contains("/amb_car") || assetPath.Contains("/music_sneak") || assetPath.Contains("/music_face") ? AudioClipLoadType.CompressedInMemory : AudioClipLoadType.DecompressOnLoad;
             audio.defaultSampleSettings = settings;
         }
 
