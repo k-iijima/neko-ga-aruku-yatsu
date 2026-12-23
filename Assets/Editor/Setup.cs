@@ -15,7 +15,7 @@ namespace Window.EditorTools
 
         public static void Run()
         {
-            PlayerSettings.productName = "window";
+            PlayerSettings.productName = "猫が歩くやつ";
             PlayerSettings.colorSpace = ColorSpace.Linear;
 
             if (!AssetDatabase.IsValidFolder(SettingsDir)) AssetDatabase.CreateFolder("Assets", "Settings");
