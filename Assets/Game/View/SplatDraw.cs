@@ -269,33 +269,60 @@ namespace Window.View
             float flip = SystemInfo.graphicsUVStartsAtTop ? -1f : 1f;
             var targetSize = new Vector4(target.width, target.height, flip, 0f);
             var intr = new Vector4(view.Fx, view.Fy, view.Cx, view.CyUp);
-            int drawn = 0, groups = 0, next = 0;
+            // 奥行きの近い板をまとめ、景色をどこで切るかを先に決める。まとまりの数が上限に来たら、残りは全部ひとまとめにする
+            Layers.Clear();
             float farthest = float.MaxValue;
-            while (next < spriteCount)
+            for (int next = 0; next < spriteCount;)
             {
-                // 奥行きの近い板をまとめる。まとまりの数が上限に来たら、残りは全部ひとまとめにする
                 int last = next;
-                while (last + 1 < spriteCount && (groups == MaxSplits - 1 || sprites[last].Position.z - sprites[last + 1].Position.z <= SplitGap)) last++;
+                while (last + 1 < spriteCount && (Layers.Count == MaxSplits - 1 || sprites[last].Position.z - sprites[last + 1].Position.z <= SplitGap)) last++;
                 float cut = float.MaxValue;
                 for (int i = next; i <= last; i++) cut = Mathf.Min(cut, sprites[i].Position.z);
-                var layer = groups == 0 ? _far : _near;
-                drawn += DrawSlabs(cmd, cloud, splatMaterial, layer, low, cut, farthest);
-                cmd.SetRenderTarget(target);
-                if (groups == 0) cmd.ClearRenderTarget(false, true, Color.clear);
-                Blit(cmd, blitMaterial, layer, flip);
-                for (int i = next; i <= last; i++) DrawSprite(cmd, spriteMaterial, sprites[i], view, intr, targetSize);
+                Layers.Add(new Layer { Near = cut, Far = farthest, FromSprite = next, ToSprite = last + 1 });
                 farthest = cut;
                 next = last + 1;
-                groups++;
             }
-            var rest = groups == 0 ? _far : _near;
-            drawn += DrawSlabs(cmd, cloud, splatMaterial, rest, low, float.MinValue, farthest);
-            cmd.SetRenderTarget(target);
-            if (groups == 0) cmd.ClearRenderTarget(false, true, Color.clear);
-            Blit(cmd, blitMaterial, rest, flip);
+            Layers.Add(new Layer { Near = float.MinValue, Far = farthest });
+
+            bool pick = Lean && cloud.Picker.Fits(low, w);
+            if (pick)
+            {
+                long began = System.Diagnostics.Stopwatch.GetTimestamp();
+                cloud.Picker.Begin();
+                for (int i = 0; i < Layers.Count; i++)
+                {
+                    var layer = Layers[i];
+                    cloud.Picker.Pick(low, w, h, layer.Near, layer.Far, out layer.First, out layer.Count);
+                    Layers[i] = layer;
+                }
+                cloud.Picker.Upload();
+                LastPickMs = (System.Diagnostics.Stopwatch.GetTimestamp() - began) * 1000f / System.Diagnostics.Stopwatch.Frequency;
+            }
+            int drawn = 0;
+            for (int g = 0; g < Layers.Count; g++)
+            {
+                var layer = Layers[g];
+                var scene = g == 0 ? _far : _near;
+                drawn += pick ? DrawPicked(cmd, cloud, splatMaterial, scene, low, layer.First, layer.Count)
+                    : DrawSlabs(cmd, cloud, splatMaterial, scene, low, layer.Near, layer.Far);
+                cmd.SetRenderTarget(target);
+                if (g == 0) cmd.ClearRenderTarget(false, true, Color.clear);
+                Blit(cmd, blitMaterial, scene, flip);
+                for (int i = layer.FromSprite; i < layer.ToSprite; i++) DrawSprite(cmd, spriteMaterial, sprites[i], view, intr, targetSize);
+            }
             Graphics.ExecuteCommandBuffer(cmd);
             LastDrawn = drawn;
+            LastSplits = Layers.Count;
         }
+
+        /// <summary>奥行き Near 以上 Far 未満の景色と、その手前に置く板。First と Count は、選んだ粒の列の中での範囲。</summary>
+        struct Layer
+        {
+            public float Near, Far;
+            public int FromSprite, ToSprite, First, Count;
+        }
+
+        static readonly List<Layer> Layers = new List<Layer>();
 
         static void Blit(CommandBuffer cmd, Material material, RenderTexture layer, float flip)
         {
@@ -307,6 +334,57 @@ namespace Window.View
             cmd.DrawProcedural(Matrix4x4.identity, material, 0, MeshTopology.Triangles, 3, 1, block);
         }
 
+        /// <summary>画面に入る粒だけを選んで描く（false なら、横だけで省く前の描き方。比べて測るため）。</summary>
+        public static bool Lean = true;
+        /// <summary>直前に、粒を選ぶのにかかった時間（計測用）。</summary>
+        public static float LastPickMs { get; private set; }
+        /// <summary>直前の RenderSplit で、景色を何枚に分けたか。</summary>
+        public static int LastSplits { get; private set; }
+
+        /// <summary>層の中で、画面の横に入りうる範囲。層ごと描かなくてよければ false。</summary>
+        internal static bool SideRange(SplatCloud cloud, in SplatCloud.Slab slab, in SplatView view, int width, out int first, out int count)
+        {
+            (first, count) = (slab.Start, slab.Count);
+            if (view.CullSides && slab.ZFar < 1e8f)
+            {
+                float depth = slab.ZFar - view.Position.z;
+                if (depth < 0.2f) return false;
+                float margin = SideMargin + SideMarginPerDepth * depth;
+                cloud.Range(slab, view.Position.x - view.Cx / view.Fx * depth - margin,
+                    view.Position.x + (width - view.Cx) / view.Fx * depth + margin, out first, out count);
+            }
+            return count > 0;
+        }
+
+        static readonly int Picked = Shader.PropertyToID("_Picked");
+
+        /// <summary>選んだ粒の列の一部を、1回でまとめて描く。</summary>
+        static int DrawPicked(CommandBuffer cmd, SplatCloud cloud, Material material, RenderTexture target, in SplatView view, int first, int count)
+        {
+            cmd.SetRenderTarget(target);
+            cmd.ClearRenderTarget(false, true, Color.clear);
+            if (count == 0) return 0;
+            var block = new MaterialPropertyBlock();
+            block.SetBuffer(Splats, cloud.Buffer);
+            block.SetBuffer(Picked, cloud.Picker.List);
+            block.SetInteger(First, first);
+            SetCamera(block, view, target);
+            cmd.DrawProcedural(cloud.Picker.Quads, Matrix4x4.identity, material, 1, MeshTopology.Triangles, count * 6, 1, block);
+            return count;
+        }
+
+        static void SetCamera(MaterialPropertyBlock block, in SplatView view, RenderTexture target)
+        {
+            bool grain = view.Detail != null && view.DetailStrength > 0f && view.DetailSize.x > 0f && view.DetailSize.y > 0f;
+            block.SetTexture(DetailTex, grain ? view.Detail : Texture2D.grayTexture);
+            block.SetVector(DetailParams, new Vector4(view.DetailDepth, view.DetailBand, grain ? view.DetailStrength : 0f, 0f));
+            block.SetVector(DetailTile, grain ? new Vector4(1f / view.DetailSize.x, 1f / view.DetailSize.y, 0f, 0f) : Vector4.one);
+            block.SetVector(CamPos, view.Position);
+            block.SetVector(Intr, new Vector4(view.Fx, view.Fy, view.Cx, view.CyUp));
+            block.SetVector(Target, new Vector4(target.width, target.height, SystemInfo.graphicsUVStartsAtTop ? -1f : 1f, 0f));
+            block.SetFloat(Blur, view.ShutterTravel * view.Fx);
+        }
+
         /// <summary>層の真ん中の奥行きが nearest 以上 farthest 未満の層だけを、描画先に描く。描いた粒の数を返す。</summary>
         static int DrawSlabs(CommandBuffer cmd, SplatCloud cloud, Material material, RenderTexture target, in SplatView view,
             float nearest, float farthest)
@@ -315,15 +393,8 @@ namespace Window.View
             cmd.ClearRenderTarget(false, true, Color.clear);
             var block = new MaterialPropertyBlock();
             block.SetBuffer(Splats, cloud.Buffer);
-            bool grain = view.Detail != null && view.DetailStrength > 0f && view.DetailSize.x > 0f && view.DetailSize.y > 0f;
-            block.SetTexture(DetailTex, grain ? view.Detail : Texture2D.grayTexture);
-            block.SetVector(DetailParams, new Vector4(view.DetailDepth, view.DetailBand, grain ? view.DetailStrength : 0f, 0f));
-            block.SetVector(DetailTile, grain ? new Vector4(1f / view.DetailSize.x, 1f / view.DetailSize.y, 0f, 0f) : Vector4.one);
-            block.SetVector(CamPos, view.Position);
+            SetCamera(block, view, target);
             block.SetMatrix(WorldToView, view.WorldToView);
-            block.SetVector(Intr, new Vector4(view.Fx, view.Fy, view.Cx, view.CyUp));
-            block.SetVector(Target, new Vector4(target.width, target.height, SystemInfo.graphicsUVStartsAtTop ? -1f : 1f, 0f));
-            block.SetFloat(Blur, view.ShutterTravel * view.Fx);
             block.SetTexture(DigTex, Texture2D.blackTexture);
             block.SetVector(DigZ, Vector4.zero);
             block.SetVector(Erode, Vector4.zero);
@@ -337,22 +408,11 @@ namespace Window.View
             block.SetFloat(BreakSpread, 2.2f);
             block.SetFloat(BreakLife, BreakLifeSeconds);
             block.SetFloat(BreakPixel, Mathf.Max(2f, Mathf.Round(target.width / 320f)));
-            float leftPerDepth = view.Cx / view.Fx, rightPerDepth = (target.width - view.Cx) / view.Fx;
             int drawn = 0;
             foreach (var slab in cloud.Slabs)
             {
                 float mid = 0.5f * (Mathf.Max(slab.ZNear, view.Position.z) + slab.ZFar);
-                if (mid < nearest || mid >= farthest) continue;
-                float depth = slab.ZFar - view.Position.z;
-                int first = slab.Start, count = slab.Count;
-                if (view.CullSides && slab.ZFar < 1e8f)
-                {
-                    if (depth < 0.2f) continue;
-                    float margin = SideMargin + SideMarginPerDepth * depth;
-                    cloud.Range(slab, view.Position.x - leftPerDepth * depth - margin,
-                        view.Position.x + rightPerDepth * depth + margin, out first, out count);
-                }
-                if (count <= 0) continue;
+                if (mid < nearest || mid >= farthest || !SideRange(cloud, slab, view, target.width, out int first, out int count)) continue;
                 block.SetInteger(First, first);
                 cmd.DrawProcedural(Matrix4x4.identity, material, 0, MeshTopology.Triangles, count * 6, 1, block);
                 drawn += count;

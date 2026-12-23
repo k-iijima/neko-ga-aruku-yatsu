@@ -1,5 +1,8 @@
+using System.Collections;
 using System.Collections.Generic;
 using UnityEngine;
+using UnityEngine.Rendering.Universal;
+using Window.View;
 
 namespace Window.App
 {
@@ -9,6 +12,8 @@ namespace Window.App
     /// 重さの切り分け用に、数字キーで条件を変えられる（実機へは `adb shell input keyevent KEYCODE_1`）:
     /// 1/2/3 = 描く幅 1920/1280/960、8 = 時速80km、9 = 止まる（ぶれなし）。
     /// ネコの場面では、4/5/6 = 景色を描く解像度 1.0/0.67/0.5 倍（ネコは画面の解像度のまま）。
+    /// 0 = 描き方ごとの重さを自動で測る（約1分半）。ふだんの GPU の時間は、余裕があるとクロックが下がって長く出るので、比べるのに使えない。
+    /// 同じ場面を1コマに何回も描いて GPU を休ませず、回数を変えたときの差から、1回あたりの重さを出す。
     /// </summary>
     public sealed class FrameProbe : MonoBehaviour
     {
@@ -41,10 +46,55 @@ namespace Window.App
             Debug.Log($"[Probe] 条件: 幅 {width} 露光 1/{shutter:F0}");
         }
 
+        IEnumerator Bench(CatStage stage)
+        {
+            var pipeline = UniversalRenderPipeline.asset;
+            float startX = stage.startX, scale = stage.sceneScale;
+            AudioListener.volume = 0f;
+            foreach (var (name, lean, heavy, s) in new[]
+            {
+                ("前", false, true, 0.5f), ("粒を選ぶ", true, true, 0.5f), ("粒を選ぶ+設定", true, false, 0.5f), ("同0.67倍", true, false, 0.67f), ("同1.0倍", true, false, 1f),
+            })
+            {
+                SplatDraw.Lean = lean;
+                pipeline.msaaSampleCount = heavy ? 4 : 1;
+                pipeline.supportsHDR = heavy;
+                pipeline.supportsCameraDepthTexture = heavy;
+                stage.sceneScale = s;
+                foreach (float x in new[] { -5f, 1f, 4f })
+                {
+                    stage.startX = x;
+                    float before = Time.realtimeSinceStartup;
+                    stage.Restart();
+                    float restart = (Time.realtimeSinceStartup - before) * 1000f;
+                    var ms = new float[2];
+                    int[] times = lean ? new[] { 4, 12 } : new[] { 2, 6 };
+                    for (int k = 0; k < 2; k++)
+                    {
+                        stage.renderRepeat = times[k];
+                        for (float t = 0f; t < 1f; t += Time.unscaledDeltaTime) yield return null;
+                        float sum = 0f;
+                        int n = 0;
+                        for (; sum < 1.5f; n++, sum += Time.unscaledDeltaTime) yield return null;
+                        ms[k] = sum / n * 1000f;
+                    }
+                    float each = (ms[1] - ms[0]) / (times[1] - times[0]);
+                    Debug.Log($"[Bench] {name} x{x:F0}: 景色1回 {each:F2}ms、ほか {ms[0] - each * times[0]:F2}ms（{times[0]}回 {ms[0]:F1}ms、{times[1]}回 {ms[1]:F1}ms）粒 {stage.Drawn} 分け {SplatDraw.LastSplits} 選ぶCPU {SplatDraw.LastPickMs:F2}ms 始め直し {restart:F0}ms");
+                }
+            }
+            stage.renderRepeat = 1;
+            stage.startX = startX;
+            stage.sceneScale = scale;
+            stage.Restart();
+            AudioListener.volume = 1f;
+            Debug.Log("[Bench] 終わり");
+        }
+
         void Start()
         {
             QualitySettings.vSyncCount = 0;
             Application.targetFrameRate = targetFrameRate;
+            Debug.Log($"[Probe] 起動から {Time.realtimeSinceStartup:F1} 秒で最初の画面");
             Debug.Log($"[Probe] {SystemInfo.deviceModel} / {SystemInfo.graphicsDeviceName} / {SystemInfo.graphicsDeviceType} / 画面 {Screen.width}x{Screen.height} {Screen.currentResolution.refreshRateRatio.value:F0}Hz");
         }
 
@@ -66,6 +116,7 @@ namespace Window.App
                 if (Input.GetKeyDown(KeyCode.Alpha1)) SetCat(catStage, 1920, catStage.shutter);
                 if (Input.GetKeyDown(KeyCode.Alpha2)) SetCat(catStage, 1280, catStage.shutter);
                 if (Input.GetKeyDown(KeyCode.Alpha3)) SetCat(catStage, 960, catStage.shutter);
+                if (Input.GetKeyDown(KeyCode.Alpha0)) StartCoroutine(Bench(catStage));
                 if (Input.GetKeyDown(KeyCode.Alpha4)) SetScale(catStage, 1f);
                 if (Input.GetKeyDown(KeyCode.Alpha5)) SetScale(catStage, 0.67f);
                 if (Input.GetKeyDown(KeyCode.Alpha6)) SetScale(catStage, 0.5f);

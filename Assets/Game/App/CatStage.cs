@@ -63,6 +63,7 @@ namespace Window.App
         TerrainGrid _terrain;
         LaneData _lane;
         CatClips _clips;
+        CatClipData[] _visitorClips;
         CatDirector _director;
         HuntStage _hunt;
         Material _splat, _sprite, _present, _blit;
@@ -84,6 +85,8 @@ namespace Window.App
         WireSet _wires;
         static readonly Comparer<SplatSprite> FarFirst = Comparer<SplatSprite>.Create((p, q) => q.Position.z.CompareTo(p.Position.z));
 
+        /// <summary>同じ場面を1コマに何回描くか（計測用。FrameProbe が使う）。</summary>
+        [System.NonSerialized] public int renderRepeat = 1;
         /// <summary>直前のコマで描いた粒の数（計測用）。</summary>
         public int Drawn { get; private set; }
 
@@ -176,9 +179,10 @@ namespace Window.App
         {
             if (roofData == null || !Application.isPlaying) return null;
             var roofs = JsonUtility.FromJson<RoofData>(roofData.text);
-            var clips = System.Array.ConvertAll(CatVisitor.Names, n => CatClips.Load($"{visitorRoot}/{n}"));
-            if (roofs.edges == null || roofs.edges.Length == 0 || System.Array.IndexOf(clips, null) >= 0) return null;
-            return new CatVisitor(clips, metersPerPixel, roofs.Nearest(visitorRoofX), _terrain, _lane);
+            // 絵は一度だけ読む。1周ごとに読み直すと、強化の画面から戻るときに引っかかる
+            _visitorClips ??= System.Array.ConvertAll(CatVisitor.Names, n => CatClips.Load($"{visitorRoot}/{n}"));
+            if (roofs.edges == null || roofs.edges.Length == 0 || System.Array.IndexOf(_visitorClips, null) >= 0) return null;
+            return new CatVisitor(_visitorClips, metersPerPixel, roofs.Nearest(visitorRoofX), _terrain, _lane);
         }
 
         void Update()
@@ -427,8 +431,11 @@ namespace Window.App
                 _wires.Sprites(_sprites);
                 _sprites.Sort(FarFirst);
             }
-            if (_blit != null && sceneScale < 0.999f) SplatDraw.RenderSplit(_cloud, _splat, _sprite, _blit, _target, view, _sprites, sceneScale);
-            else SplatDraw.Render(_cloud, _splat, _sprite, _target, view, _sprites);
+            for (int i = 0; i < renderRepeat; i++)
+            {
+                if (_blit != null) SplatDraw.RenderSplit(_cloud, _splat, _sprite, _blit, _target, view, _sprites, sceneScale);
+                else SplatDraw.Render(_cloud, _splat, _sprite, _target, view, _sprites);
+            }
             Drawn = SplatDraw.LastDrawn;
         }
     }

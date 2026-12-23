@@ -1,5 +1,5 @@
 {
   "name": "Window.App",
   "rootNamespace": "Window.App",
-  "references": ["Window.Core", "Window.View"]
+  "references": ["Window.Core", "Window.View", "Unity.RenderPipelines.Universal.Runtime", "Unity.RenderPipelines.Core.Runtime"]
 }

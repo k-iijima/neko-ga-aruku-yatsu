@@ -74,6 +74,49 @@ namespace Window.Tests
             Assert.AreEqual(0, count);
         }
 
+        static SplatView Look(float x) => new SplatView
+        {
+            Position = new Vector3(x, 1.4f, 0.3f), WorldToView = Matrix4x4.identity, Fx = 1000f, Fy = 1000f, Cx = 480f, CyUp = 200f, CullSides = true,
+        };
+
+        // 粒はどれも高さ 0、奥行き 15 と 5。カメラの高さは 1.4 なので、写る高さは 奥が -0.095、手前が -0.30（標準偏差は 0.1m）
+        [Test]
+        public void PickerKeepsOnlyWhatIsOnScreenInTheSameOrder()
+        {
+            using var cloud = new SplatCloud(File(new[] { -20f, -5f, 0f, 5f, 20f }, new[] { -1f, 0f, 1f, 9f }));
+            var view = Look(0f);
+            Assert.IsTrue(cloud.Picker.Fits(view, 960));
+            int Count(SplatView v)
+            {
+                cloud.Picker.Begin();
+                cloud.Picker.Pick(v, 960, 400, float.MinValue, float.MaxValue, out int first, out int count);
+                Assert.AreEqual(0, first);
+                cloud.Picker.Upload();
+                var ids = new uint[count];
+                if (count > 0) cloud.Picker.List.GetData(ids, 0, 0, count);
+                for (int i = 1; i < count; i++) Assert.Greater(ids[i], ids[i - 1], "奥から手前の順が崩れた");
+                return count;
+            }
+            Assert.AreEqual(3, Count(view), "奥の -5〜5 だけ。手前の列は、画面のすぐ下に外れる");
+            view.CyUp = 350f;                        // 下まで写すと、手前の -1〜1 も入る
+            Assert.AreEqual(6, Count(view));
+            view.CyUp = -200f;                       // 写す高さは 0.2 から上。どちらも画面の下に外れる
+            Assert.AreEqual(0, Count(view));
+        }
+
+        [Test]
+        public void PickerStepsAsideWhenTheViewOrTheSceneIsNotWhatItWasBuiltFor()
+        {
+            using var cloud = new SplatCloud(File(new[] { 0f }, new[] { 0f }));
+            var raised = Look(0f);
+            raised.Position += Vector3.up * 0.1f;
+            Assert.IsFalse(cloud.Picker.Fits(raised, 960));
+            cloud.Break(new Bounds(new Vector3(0f, 0f, 5f), Vector3.one), 1f);
+            Assert.IsFalse(cloud.Picker.Fits(Look(0f), 960));
+            cloud.Restore();
+            Assert.IsTrue(cloud.Picker.Fits(Look(0f), 960));
+        }
+
         [Test]
         public void RejectsOtherFiles()
         {

@@ -34,10 +34,14 @@ namespace Window.EditorTools
                 pipeline = UniversalRenderPipelineAsset.Create(renderer);
                 AssetDatabase.CreateAsset(pipeline, PipelinePath);
             }
-            pipeline.supportsCameraDepthTexture = true;
-            pipeline.supportsHDR = true;
-            pipeline.msaaSampleCount = 4;
-            pipeline.shadowDistance = 80f;
+            // 景色もネコも SplatDraw が自前の描画先に描き、カメラはそれを板1枚で出すだけ。立体を描かないので、
+            // 深度の写し、HDR、アンチエイリアス、影はどれも画面全体の無駄になる
+            pipeline.supportsCameraDepthTexture = false;
+            pipeline.supportsHDR = false;
+            pipeline.msaaSampleCount = 1;
+            pipeline.shadowDistance = 0f;
+            renderer.intermediateTextureMode = IntermediateTextureMode.Auto;
+            EditorUtility.SetDirty(renderer);
             EditorUtility.SetDirty(pipeline);
 
             GraphicsSettings.defaultRenderPipeline = pipeline;

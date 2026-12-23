@@ -48,6 +48,9 @@ namespace Window.View
         public float TrackMaxX { get; }
         /// <summary>奥から手前の順。</summary>
         public Slab[] Slabs { get; }
+        public SplatPicker Picker { get; }
+        /// <summary>壊したか、動かす物にまとめた粒がある。</summary>
+        public bool Touched { get; private set; }
 
         readonly float[] _xs;
         readonly Vector2[] _yz;
@@ -79,12 +82,14 @@ namespace Window.View
             _xs = new float[Count];
             _yz = new Vector2[Count];
             _state = new float[Count];
+            Picker = new SplatPicker(this, Count);
             for (int i = 0; i < Count; i++)
             {
                 Vector3 p = splats[i].Pos;
                 _xs[i] = p.x;
                 _yz[i] = new Vector2(p.y, p.z);
                 _state[i] = Intact;
+                Picker.Set(i, p, splats[i].CovA, splats[i].CovB);
             }
             State = new GraphicsBuffer(GraphicsBuffer.Target.Structured, Count, sizeof(float));
             State.SetData(_state);
@@ -137,6 +142,7 @@ namespace Window.View
                 }
                 if (lo >= 0) State.SetData(_state, lo, lo, hi - lo + 1);
             }
+            if (broken > 0) Touched = true;
             return broken;
         }
 
@@ -145,10 +151,12 @@ namespace Window.View
         {
             for (int i = 0; i < Count; i++) _state[i] = Intact;
             State.SetData(_state);
+            Touched = false;
         }
 
         public void Dispose()
         {
+            Picker.Dispose();
             Buffer.Dispose();
             State.Dispose();
         }

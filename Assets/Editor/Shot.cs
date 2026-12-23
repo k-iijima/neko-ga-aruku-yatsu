@@ -285,6 +285,7 @@ namespace Window.EditorTools
             // -split 0.5 は、実機と同じ描き方（景色をその割合の解像度で描き、板は等倍）で撮る
             if (Arg("-split") != null)
             {
+                SplatDraw.Lean = Arg("-oldsplat") == null;     // 前の描き方と見比べる
                 if (_blitMaterial == null) _blitMaterial = new Material(Shader.Find("Window/SplatBlit")) { hideFlags = HideFlags.HideAndDontSave };
                 SplatDraw.RenderSplit(cloud, material, spriteMaterial, _blitMaterial, rt, view, sprites, Num(Arg("-split")));
             }
