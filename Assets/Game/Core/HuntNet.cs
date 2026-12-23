@@ -29,19 +29,36 @@ namespace Window.Core
         public bool Twins;                                // 2匹いっしょに来ることがある
         public float Lure = 0f;                           // いないときに鳴くと、早く出てくる（秒）
         public float Freeze = 0f;                         // 鳴くとすくむ長さ（秒）。0 なら、すくまずに逃げる
+        public float Swift = 3f;                          // すぐ捕ったときの、速さの倍率
+        public float Chain = 0.1f, ChainMost = 2f;        // 続けて捕ったときに、1匹ごとに増える倍率と、その上限
+        public bool Third;                                // 続けて捕ると、3匹目ごとに ThirdBonus 倍
+        public float NapHour = 0f, NapHours = 0f;         // 遊んでいない間に、1時間でたまる得点と、ためておける長さ（時間）
+        public int Herd = 0;                              // 別のネコが去るときに、塀へ追い上げるネズミの数
+        public float Cower = 0f;                          // 追い上げられたネズミが、すくんでいる長さ（秒）
+        public bool Walls;                                // 次の塀へ続けて行ける
+
+        public const float ThirdBonus = 3f;
+
+        /// <summary>続けて捕った streak 匹目の倍率。</summary>
+        public float ChainBonus(int streak) => Math.Min(ChainMost, 1f + Chain * (streak - 1)) * (IsThird(streak) ? ThirdBonus : 1f);
+        public bool IsThird(int streak) => Third && streak > 0 && streak % 3 == 0;
+
+        /// <summary>seconds 秒、遊んでいなかった間にたまる得点。1分より短ければ 0。</summary>
+        public int Napped(double seconds) => seconds < 60.0 ? 0 : (int)(NapHour * Math.Min(NapHours, seconds / 3600.0));
     }
 
     /// <summary>
-    /// 強化のネットワーク。猫の顔の形に点が並び、取った点の隣だけを取れる。今は、鼻、口、左右のひげ、目、耳の58点。
+    /// 強化のネットワーク。猫の顔の形に点が並び、取った点の隣だけを取れる。全部で74点。
     /// 位置は、鼻を原点にした図の単位（右と下が正）。値段と伸び幅は仮。
     /// </summary>
     public sealed class HuntNet
     {
         /// <summary>
         /// 系統。ひげは、左が忍び（速さ、足音、寄り）、右が跳びつき（距離、速さ、もう一度）で、上から順。
-        /// 目は、左が見切り、右が目利き。耳は、左が呼び寄せ、右が声。
+        /// 目は、左が見切り、右が目利き。耳は、左が呼び寄せ、右が声。額のしまは倍率。
+        /// 輪郭は、左が昼寝（遊んでいない間の得点）、右が仲間（別のネコが追い込む）、あごが次の塀。
         /// </summary>
-        public enum Branch { Nose, Mouth, Creep, Silent, Near, Far, Quick, Again, Sight, Rare, Lure, Voice }
+        public enum Branch { Nose, Mouth, Creep, Silent, Near, Far, Quick, Again, Sight, Rare, Lure, Voice, Stripe, Nap, Ally, Chin }
 
         public sealed class Node
         {
@@ -66,6 +83,10 @@ namespace Window.Core
         static readonly float[] EarX = { 165f, 245f, 330f, 405f, 440f }, EarY = { -330f, -398f, -452f, -385f, -290f };
         static readonly int[] EarCost = { 1600, 2400, 5000, 3600, 4400 };
 
+        // 輪郭。耳の外側の付け根の下（0。大きい点）から、ひげの間を通って、あごへ
+        static readonly float[] CheekX = { 490f, 500f, 420f, 300f, 150f }, CheekY = { -175f, 0f, 290f, 325f, 345f };
+        static readonly int[] CheekCost = { 9000, 6000, 7000, 8000, 9000 };
+
         public static readonly IReadOnlyList<Node> Nodes = Build();
 
         static List<Node> Build()
@@ -74,6 +95,10 @@ namespace Window.Core
             {
                 new Node { Id = "nose", Branch = Branch.Nose, Big = true, Cost = 40 },
                 new Node { Id = "mouth", Branch = Branch.Mouth, Step = 0, Y = 75f, Cost = 60, From = "nose" },
+                new Node { Id = "stripe0", Branch = Branch.Stripe, Step = 0, Y = -240f, Cost = 800, From = "nose" },
+                new Node { Id = "stripe1", Branch = Branch.Stripe, Step = 1, Y = -320f, Cost = 1600, From = "stripe0" },
+                new Node { Id = "stripe2", Branch = Branch.Stripe, Step = 2, Big = true, Y = -428f, Cost = 7500, From = "stripe1" },
+                new Node { Id = "chin", Branch = Branch.Chin, Big = true, Y = 355f, Cost = 30000, From = "cheekL4", Also = "cheekR4" },
             };
             foreach (int side in new[] { -1, 1 })
             {
@@ -108,6 +133,13 @@ namespace Window.Core
                     {
                         Id = $"ear{s}{i}", Branch = side < 0 ? Branch.Lure : Branch.Voice, Step = i, Big = i == 2, X = side * EarX[i], Y = EarY[i], Cost = EarCost[i],
                         From = i == 0 ? $"eye{s}{RingTop}" : $"ear{s}{i - 1}",
+                    });
+                list.Add(new Node { Id = "stripe" + s, Branch = Branch.Stripe, Step = 3, X = side * 82f, Y = -385f, Cost = 2600, From = "stripe1", Also = $"ear{s}0" });
+                for (int i = 0; i < 5; i++)
+                    list.Add(new Node
+                    {
+                        Id = $"cheek{s}{i}", Branch = side < 0 ? Branch.Nap : Branch.Ally, Step = i, Big = i == 0, X = side * CheekX[i], Y = CheekY[i], Cost = CheekCost[i],
+                        From = i == 0 ? $"ear{s}4" : $"cheek{s}{i - 1}",
                     });
             }
             return list;
@@ -210,6 +242,16 @@ namespace Window.Core
             s.Twins = Big(Branch.Lure);
             s.Lure = (Has("earR0") ? 1f : 0f) + (Has("earR1") ? 0.8f : 0f);
             s.Freeze = Big(Branch.Voice) ? 1.2f + (Has("earR3") ? 0.5f : 0f) + (Has("earR4") ? 0.5f : 0f) : 0f;
+            foreach (string id in new[] { "stripe0", "stripe1" })
+                if (Has(id)) (s.Chain, s.ChainMost) = (s.Chain + 0.05f, s.ChainMost + 0.5f);
+            s.Swift = 3f + (Has("stripeL") ? 0.5f : 0f) + (Has("stripeR") ? 0.5f : 0f);
+            s.Third = Big(Branch.Stripe);
+            // 輪郭の小さい点は、1つおきに、量と長さ。隣だけを取れるが、あごから逆にも回れるので、大きい点がなくても働き、大きい点は、最後に取っても上乗せになる
+            int More(string side) => (Has($"cheek{side}1") ? 1 : 0) + (Has($"cheek{side}3") ? 1 : 0);
+            int Longer(string side) => (Has($"cheek{side}2") ? 1 : 0) + (Has($"cheek{side}4") ? 1 : 0);
+            if (Big(Branch.Nap) || Small(Branch.Nap) > 0) (s.NapHour, s.NapHours) = (1000f + (Big(Branch.Nap) ? 500f : 0f) + 750f * More("L"), 3f + 3f * Longer("L"));
+            if (Big(Branch.Ally) || Small(Branch.Ally) > 0) (s.Herd, s.Cower) = (1 + (Big(Branch.Ally) ? 1 : 0) + More("R"), 1.2f + 0.6f * Longer("R"));
+            s.Walls = Big(Branch.Chin);
             return s;
         }
     }

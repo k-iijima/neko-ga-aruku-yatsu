@@ -56,6 +56,9 @@ namespace Window.EditorTools
     ///                          カメラの位置と向きは変えず、写す範囲だけをなめらかに動かす
     ///   -sun "方位,高さ"         太陽の向き（度）。方位は窓の外（+Z）から進む向き（+X）へ測る。ネコの影の落ちる向きと長さが決まる
     ///   -stage                 組み立てた場面（Assets/DevData/名前.unity）を、Unity のカメラを通して撮る
+    ///   -wall 1                -stage で、つながっている次の塀を撮る
+    ///   -minx -4.2              -phys で、これより左へ戻れなくする
+    ///   -asleep 1234            -phys で、寝ている所から始め、その得点を出す（-mouse と一緒に）
     /// </summary>
     public static class Shot
     {
@@ -352,7 +355,7 @@ namespace Window.EditorTools
                 Follow = Num(Arg("-follow") ?? "-1"), ToSun = CatDirector.SunDirection(Num(sun[0]), Num(sun[1])), Start = camStart, Autopilot = true,
                 Seed = (uint)Num(Arg("-seed") ?? "1"),
                 // 実機の場面（CatStage）と同じく、景色のある区間の中だけを歩ける
-                MinX = cloud.TrackMinX + 1.5f, MaxX = cloud.TrackMaxX - 1.5f,
+                MinX = Mathf.Max(cloud.TrackMinX + 1.5f, Num(Arg("-minx") ?? "-999")), MaxX = cloud.TrackMaxX - 1.5f,
             });
             if (Arg("-visitor") != null)
             {
@@ -417,6 +420,11 @@ namespace Window.EditorTools
                 director.Hunt.Mouse.Happened = what => log.Append($" {director.Time:F2}s {what}@x{director.Hunt.Mouse.X:F1}、主役@x{director.Body.X:F1}");
                 string[] b = Arg("-mouse").Split(',');
                 if (b[0] == "auto") bot = new HuntBot(b.Length > 1 ? (int)Num(b[1]) : 1, b.Length > 2 ? Num(b[2]) : 9f);
+            }
+            if (Arg("-asleep") != null)                    // -asleep 1234 は、寝ている所から始め、その得点を出す
+            {
+                director.Motion.StartAsleep();
+                director.Hunt?.Gift((int)Num(Arg("-asleep")));
             }
             float hissAt = Num(Arg("-hiss") ?? "-1");      // -hiss 3 は、その秒に声を出させる（ふだんは鳴く。別のネコが近ければ威嚇）
             // -jumps "3.2,7" は、その秒に跳ぶ入力を入れる。受け付けられたかを記録する
@@ -530,6 +538,13 @@ namespace Window.EditorTools
             int w = size != null ? int.Parse(size[0]) : 1920, h = size != null ? int.Parse(size[1]) : 1080;
             var rt = new RenderTexture(w, h, 24, RenderTextureFormat.ARGB32, RenderTextureReadWrite.sRGB);
             cam.targetTexture = rt;
+            // -wall 1 は、つながっている次の塀に切り替えて撮る
+            if (Arg("-wall") != null && cam.TryGetComponent(out CatStage stage))
+            {
+                stage.Select((int)Num(Arg("-wall")));
+                stage.Restart();
+                Debug.Log($"[Shot] 塀 {stage.Now.name}（全 {stage.walls.Length}）");
+            }
             HuntMapView map = null;
             if (Arg("-skillmap") != null)
             {

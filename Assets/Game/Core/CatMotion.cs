@@ -192,6 +192,14 @@ namespace Window.Core
             return true;
         }
 
+        /// <summary>場面の初めから、丸まって寝ていることにする。押されたら、伸びをして起きる。</summary>
+        public void StartAsleep()
+        {
+            _seat = Seat.Sleeping;
+            Clip = CatClip.Sleep;
+            Time = 0f;
+        }
+
         /// <summary>丸まって寝ている（丸まりかけ、起きて伸びをしている間は含まない）。</summary>
         public bool Asleep => _seat == Seat.Sleeping;
 

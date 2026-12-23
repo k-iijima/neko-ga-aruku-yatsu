@@ -366,6 +366,54 @@ namespace Window.Tests
         }
 
         [Test]
+        public void DrivenMiceComeOneAfterAnotherAndCower()
+        {
+            var h = new Hunt(6);
+            h.Mouse.Stats = new HuntStats { Herd = 2, Cower = 1.8f };
+            h.Mouse.Carry(10, 0, 0);
+            h.Mouse.Drive();
+            for (int i = 0; i < 2; i++)
+            {
+                float from = h.Clock;
+                h.Until(() => h.Mouse.Settled, most: 3.5f);
+                Assert.AreEqual(Mouse.Act.Frozen, h.Mouse.Now, "追い上げられたネズミは、すくんでいる");
+                Assert.IsTrue(h.Pounce(true));
+                h.Until(() => !h.Mouse.Present);
+            }
+            h.Until(() => h.Mouse.Settled);
+            Assert.AreEqual(Mouse.Act.Nibbling, h.Mouse.Now, "その次は、ふつうに来る");
+        }
+
+        [Test]
+        public void DrivenMouseStopsCoweringAfterAWhile()
+        {
+            var h = new Hunt(6);
+            h.Mouse.Stats = new HuntStats { Herd = 1, Cower = 1.2f };
+            h.Mouse.Drive();
+            h.Until(() => h.Mouse.Now == Mouse.Act.Frozen);
+            float from = h.Clock;
+            h.Until(() => h.Mouse.Now == Mouse.Act.Nibbling);
+            Assert.AreEqual(1.2f, h.Clock - from, 0.05f);
+        }
+
+        [Test]
+        public void EveryThirdCatchInARowIsAJackpot()
+        {
+            var h = new Hunt(8);
+            h.Mouse.Stats = new HuntStats { Third = true, Chain = 0.2f, ChainMost = 3f };
+            var third = new System.Collections.Generic.List<bool>();
+            for (int i = 0; i < 6; i++)
+            {
+                Assert.IsTrue(h.Round(0.3f), i.ToString());
+                third.Add(h.Mouse.LastThird);
+                h.Until(() => !h.Mouse.Present);
+            }
+            CollectionAssert.AreEqual(new[] { false, false, true, false, false, true }, third);
+            Assert.AreEqual(1.4f * 3f, h.Mouse.Stats.ChainBonus(3), 1e-4f);
+            Assert.AreEqual(3f, h.Mouse.Stats.ChainBonus(50), 1e-4f);              // 上限
+        }
+
+        [Test]
         public void EyesLengthenTheWarningAndKeepTheNutBig()
         {
             float Warning(HuntStats stats)
@@ -386,7 +434,7 @@ namespace Window.Tests
                 for (float s = 0f; s < 5f; s += Dt) h.Step(false, true);
                 return h.Mouse.Bonus;
             }
-            Assert.AreEqual(Mouse.FullBonus, After(2.4f), 0.01f);
+            Assert.AreEqual(new HuntStats().Swift, After(2.4f), 0.01f);
             Assert.Less(After(0f), 2.6f);
         }
 

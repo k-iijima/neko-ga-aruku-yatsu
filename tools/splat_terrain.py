@@ -1,10 +1,11 @@
 """3DGS の粒から、当たり判定の升目を作る。
 
-    python tools/splat_terrain.py <名前> <帯の手前> <帯の奥> [--cell 0.05] [--ground -1.2]
+    python tools/splat_terrain.py <名前> <帯の手前> <帯の奥> [--cell 0.05] [--ground -1.2] [--level x始,x終,高さ ...]
 
 ネコが走る面は、横位置 x と高さ y の縦の面。奥行きが 帯の手前〜帯の奥 に入る粒を、その面に投影して、
 升目の真ん中での不透明度（描くときと同じガウスの重なり）が半分を超える升目を「固い」とする。
 見た目のふちと当たり判定のふちをそろえるため。粒の広がりを箱で数えると、ふちが10cmほど太る。掘る跡の升目（DigMask）と同じ考え方なので、掘れば当たり判定も消える。
+--level は、上端が見た目の塀と合わない区間（塀のすぐ裏の太い幹が、塀の厚みに入り込む所など）の高さを、手で決める。
 入力は Assets/DevData/<名前>.bytes（tools/splat_export.py の出力）、出力は Assets/DevData/<名前>.terrain.bytes と、
 目で確かめるための shots/<名前>_terrain.png。
 あわせて、足場の上端にある粒の奥行きを x ごとに調べ、Assets/DevData/<名前>.lane.json に書く。塀は道と完全には
@@ -133,6 +134,9 @@ def main() -> None:
     # ネコが通れる通路は数十cm あるので、埋まらない
     crack = int(round(0.12 / cell)) | 1
     solid = cv2.morphologyEx(solid, cv2.MORPH_CLOSE, np.ones((1, crack), np.uint8))
+    for x0, x1, height in ([float(v) for v in sys.argv[i + 1].split(",")] for i, arg in enumerate(sys.argv) if arg == "--level"):
+        c0, c1, top = int((x0 - ox) / cell), int((x1 - ox) / cell), int(round((height - oy) / cell))
+        solid[:top, c0:c1], solid[top:, c0:c1] = 1, 0
     # 地面より下は固い。路面は目印が少なく粒が粗いので、粒だけでは穴が開く
     if ground is not None:
         solid[:max(0, int(round((ground - oy) / cell))), :] = 1

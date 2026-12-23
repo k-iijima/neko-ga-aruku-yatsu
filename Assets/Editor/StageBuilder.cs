@@ -1,4 +1,5 @@
 using System;
+using System.Collections.Generic;
 using System.Globalization;
 using System.IO;
 using UnityEditor;
@@ -17,7 +18,8 @@ namespace Window.EditorTools
     ///   -art ファイル         忍者の絵（Assets/Generated/icon/ の PNG）。なければ仮の絵
     ///   -cat                 ネコの場面（CatStage）を組む。当たり判定（名前.terrain.bytes）、塀の奥行き（名前.lane.json）、
     ///                        ネコの動き（Assets/DevData/Resources/Cat、tools/pack_cat.py が作る）が要る。
-    ///                        -startX、-kmh、-fov、-follow、-offset、-grain（塀の肌の強さ）で場面の設定を変えられる。
+    ///                        -then "名前,最初の位置,画角,屋根の位置[,左の限度];…" は、その先につながる塀（あごの強化で行ける）。
+    ///                        -startX、-roofX、-kmh、-fov、-follow、-offset、-grain（塀の肌の強さ）で場面の設定を変えられる。
     ///                        名前.detail.png、名前.wires.json、名前.roofs.json があれば、塀の肌、電線、別のネコも入れる
     /// 出力は Assets/DevData/名前.unity。
     /// </summary>
@@ -39,33 +41,23 @@ namespace Window.EditorTools
             {
                 var cat = go.AddComponent<CatStage>();
                 cat.enabled = false;
-                cat.splatData = AssetDatabase.LoadAssetAtPath<TextAsset>($"Assets/DevData/{name}.bytes");
-                cat.terrainData = AssetDatabase.LoadAssetAtPath<TextAsset>($"Assets/DevData/{name}.terrain.bytes");
-                cat.laneData = AssetDatabase.LoadAssetAtPath<TextAsset>($"Assets/DevData/{name}.lane.json");
-                if (cat.splatData == null || cat.terrainData == null || cat.laneData == null)
-                    throw new FileNotFoundException($"Assets/DevData/{name} の景色、当たり判定、塀の奥行きのどれかがない");
+                // -splat は1番目の塀。-then "名前,最初の位置,画角,屋根の位置;…" で、その先につながる塀を足す
+                var walls = new List<CatStage.Wall> { WallOf(name, Num(Arg("-startX") ?? "0"), Num(Arg("-fov") ?? "40"), Num(Arg("-roofX") ?? "-4")) };
+                foreach (string then in (Arg("-then") ?? "").Split(';', StringSplitOptions.RemoveEmptyEntries))
+                {
+                    string[] t = then.Split(',');
+                    walls.Add(WallOf(t[0], Num(t[1]), Num(t[2]), Num(t[3]), t.Length > 4 ? Num(t[4]) : float.NegativeInfinity));
+                }
+                cat.walls = walls.ToArray();
                 cat.splatShader = Shader.Find("Window/Splat");
                 cat.spriteShader = Shader.Find("Window/SplatSprite");
                 cat.presentShader = Shader.Find("Window/Present");
                 cat.blitShader = Shader.Find("Window/SplatBlit");
                 cat.sounds = Array.ConvertAll(AssetDatabase.FindAssets("t:AudioClip", new[] { "Assets/Art/Audio" }),
                     id => AssetDatabase.LoadAssetAtPath<AudioClip>(AssetDatabase.GUIDToAssetPath(id)));
-                // 屋根の縁（tools/splat_roofs.py）があれば、別のネコを出す。絵は tools/pack_visitor.py が Resources/Visitor に置く
-                cat.roofData = AssetDatabase.LoadAssetAtPath<TextAsset>($"Assets/DevData/{name}.roofs.json");
-                // 塀の肌の模様（tools/wall_detail.py）と、描き足す電線（tools/splat_wires.py）。なければ使わない
-                cat.wallDetail = AssetDatabase.LoadAssetAtPath<Texture2D>($"Assets/DevData/{name}.detail.png");
-                var detailSize = AssetDatabase.LoadAssetAtPath<TextAsset>($"Assets/DevData/{name}.detail.json");
-                if (detailSize != null)
-                {
-                    var size = JsonUtility.FromJson<DetailSize>(detailSize.text);
-                    cat.wallDetailSize = new Vector2(size.width_m, size.height_m);
-                }
                 cat.wallDetailStrength = Num(Arg("-grain") ?? "0.5");
-                cat.wireData = AssetDatabase.LoadAssetAtPath<TextAsset>($"Assets/DevData/{name}.wires.json");
                 cat.sceneScale = Num(Arg("-scale") ?? "0.5");
-                cat.startX = Num(Arg("-startX") ?? "0");
                 cat.kmh = Num(Arg("-kmh") ?? "1.8");
-                cat.fovDeg = Num(Arg("-fov") ?? "40");
                 cat.follow = Num(Arg("-follow") ?? "0.36");
                 cat.catOffset = Num(Arg("-offset") ?? "-0.35");
                 cat.enabled = true;
@@ -94,6 +86,27 @@ namespace Window.EditorTools
             string path = $"Assets/DevData/{name}.unity";
             EditorSceneManager.SaveScene(scene, path);
             Debug.Log("[Stage] " + path);
+        }
+
+        /// <summary>塀1つ分の素材を集める。塀の肌（tools/wall_detail.py）、電線（tools/splat_wires.py）、屋根の縁（tools/splat_roofs.py）は、なければ使わない。</summary>
+        static CatStage.Wall WallOf(string name, float startX, float fov, float roofX, float minX = float.NegativeInfinity)
+        {
+            TextAsset Text(string end) => AssetDatabase.LoadAssetAtPath<TextAsset>($"Assets/DevData/{name}{end}");
+            var wall = new CatStage.Wall
+            {
+                name = name, splatData = Text(".bytes"), terrainData = Text(".terrain.bytes"), laneData = Text(".lane.json"), startX = startX, minX = minX, fovDeg = fov,
+                roofData = Text(".roofs.json"), visitorRoofX = roofX, wireData = Text(".wires.json"),
+                wallDetail = AssetDatabase.LoadAssetAtPath<Texture2D>($"Assets/DevData/{name}.detail.png"),
+            };
+            if (wall.splatData == null || wall.terrainData == null || wall.laneData == null)
+                throw new FileNotFoundException($"Assets/DevData/{name} の景色、当たり判定、塀の奥行きのどれかがない");
+            var detail = Text(".detail.json");
+            if (detail != null)
+            {
+                var size = JsonUtility.FromJson<DetailSize>(detail.text);
+                wall.wallDetailSize = new Vector2(size.width_m, size.height_m);
+            }
+            return wall;
         }
 
         [Serializable]

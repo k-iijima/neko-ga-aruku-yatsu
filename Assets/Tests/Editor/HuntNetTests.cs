@@ -11,7 +11,7 @@ namespace Window.Tests
     /// <summary>猫の顔の強化と、その記録。</summary>
     public class HuntNetTests
     {
-        const int All = 58;
+        const int All = 74;
 
         [Test]
         public void EyeRingOpensFromBothSidesAndLeadsToTheEar()
@@ -87,15 +87,15 @@ namespace Window.Tests
             while (net.Count < All && laps < 200)
             {
                 laps++;
-                for (int i = 0; i < 4; i++)
+                for (int i = 0; i < 4 + net.Stats.Herd; i++)
                 {
                     if (random.NextDouble() > 0.9) { streak = 0; continue; }
                     caught++;
                     streak++;
                     var mouse = new Mouse((uint)random.Next(1, 1 << 30)) { Stats = net.Stats };
                     mouse.Carry(caught - 1, 0, 0);
-                    double speed = Math.Min(3.0, 2.43 + net.Stats.Savor * 2 / 7);
-                    net.Earn((int)(Mouse.Worth(mouse.Kind) * (mouse.Twin ? 2 : 1) * net.Stats.Points * speed * Math.Min(2.0, 1 + 0.1 * (streak - 1))));
+                    double speed = 1 + (net.Stats.Swift - 1) * Math.Min(1.0, 0.715 + net.Stats.Savor / 7);
+                    net.Earn((int)(Mouse.Worth(mouse.Kind) * (mouse.Twin ? 2 : 1) * net.Stats.Points * speed * net.Stats.ChainBonus(streak)));
                     if (first == 0 && net.Points >= 40) first = caught;
                 }
                 int had = net.Count;
@@ -105,7 +105,7 @@ namespace Window.Tests
                 TestContext.WriteLine($"強化 {laps}周目: {net.Count}点、残り {net.Points}");
             }
             Assert.AreEqual(2, first);
-            Assert.That(laps, Is.InRange(20, 45));
+            Assert.That(laps, Is.InRange(22, 45));
             Assert.LessOrEqual(longestDry, 3);                     // 何も取れない周が、4周続かない
         }
 
@@ -168,6 +168,54 @@ namespace Window.Tests
             Assert.AreEqual((60L, true, 7, 3), (back.Points, back.Has("nose"), store.Caught, store.Escaped));
             Assert.IsTrue(back.Stats.Scent);
             File.Delete(path);
+        }
+
+        [Test]
+        public void SleepingEarnsUpToTheLimitAndNeverForAClockSetBack()
+        {
+            var net = new HuntNet();
+            Assert.AreEqual(0, net.Stats.Napped(36000));                       // 強化がなければ、たまらない
+            net.Load(0, new[] { "cheekL0" });
+            int hour = net.Stats.Napped(3600);
+            Assert.Greater(hour, 0);
+            Assert.AreEqual(0, net.Stats.Napped(30));
+            Assert.AreEqual(0, net.Stats.Napped(-5000));
+            Assert.AreEqual(hour * 3, net.Stats.Napped(3600 * 100));
+            net.Load(0, HuntNet.Nodes.Select(n => n.Id));
+            Assert.AreEqual((int)(net.Stats.NapHour * 9), net.Stats.Napped(3600 * 100));
+        }
+
+        [Test]
+        public void TimeOfLeavingIsKeptAndOldRecordsHaveNone()
+        {
+            string path = Temp();
+            File.WriteAllText(path, "{\"version\":1,\"points\":91,\"caught\":7,\"escaped\":8,\"taken\":[\"nose\",\"mouth\"]}");
+            var net = new HuntNet();
+            var store = new HuntStore(path);
+            store.Load(net);
+            Assert.AreEqual((91L, 2, 0L), (net.Points, net.Count, store.Left));  // 前の版の記録も読める
+            store.Save(net, new Mouse(1), 1234567890L);
+            store = new HuntStore(path);
+            store.Load(new HuntNet());
+            Assert.AreEqual(1234567890L, store.Left);
+            File.Delete(path);
+        }
+
+        [Test]
+        public void CheekPointsWorkInAnyOrder()
+        {
+            // あごから逆に回って取ると、大きい点が最後になる。それでも、取った分だけ強くなる
+            var net = new HuntNet();
+            net.Load(1000000, new[] { "chin" });
+            int herd = 0;
+            float cower = 0f, nap = 0f;
+            foreach (string id in new[] { "4", "3", "2", "1", "0" })
+            {
+                Assert.IsTrue(net.Buy("cheekR" + id) && net.Buy("cheekL" + id), id);
+                Assert.IsTrue(net.Stats.Herd > herd || net.Stats.Cower > cower, id);
+                Assert.Greater(net.Stats.NapHour * net.Stats.NapHours, nap, id);
+                (herd, cower, nap) = (net.Stats.Herd, net.Stats.Cower, net.Stats.NapHour * net.Stats.NapHours);
+            }
         }
 
         [Test]

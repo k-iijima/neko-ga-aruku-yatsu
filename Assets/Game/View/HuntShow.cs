@@ -56,8 +56,9 @@ namespace Window.View
         }
 
         /// <param name="since">捕ってからの秒数。</param>
-        /// <param name="grand">大げさにする度合い（1 がふつう。白いネズミは 1.6）。</param>
-        public void Caught(List<SplatSprite> sprites, Vector2 cat, float back, float front, int points, int streak, float since, float grand)
+        /// <param name="grand">大げさにする度合い（1 がふつう。白いネズミと、3匹目ごとの大当たりは 1.6）。</param>
+        /// <param name="threes">続けて捕った数を、3つの肉球の組で出す。3つ埋まると大当たり。</param>
+        public void Caught(List<SplatSprite> sprites, Vector2 cat, float back, float front, int points, int streak, float since, float grand, bool threes)
         {
             if (since < 0f || since > Seconds) return;
             float fade = Mathf.Clamp01((Seconds - since) / 0.5f), rise = Mathf.Clamp01(since / 0.18f);
@@ -70,23 +71,31 @@ namespace Window.View
             Board(sprites, _rays, new Vector3(cat.x, cat.y + 0.18f, back), 3.4f * grand * (0.7f + 0.3f * rise), since * 0.35f, new Color(1f, 0.86f, 0.38f, 0.78f * fade * rise));
 
             // 得点。大きく落ちてきて、少し弾む
-            string text = "+" + points;
             float t = Mathf.Clamp01(since / 0.28f);
             float punch = 1f + 1.6f * (1f - t) * (1f - t) + 0.12f * Mathf.Sin(Mathf.Clamp01((since - 0.28f) / 0.3f) * Mathf.PI);
-            float high = DigitHeight * grand * punch, step = high * DigitStep;
-            var middle = new Vector2(cat.x, cat.y + 0.46f + DigitHeight * grand * 0.5f + 0.03f * Mathf.Clamp01(since / Seconds));
-            for (int i = 0; i < text.Length; i++)
-            {
-                var tex = _digits[text[i] == '+' ? 10 : text[i] - '0'];
-                sprites.Add(new SplatSprite
-                {
-                    Texture = tex, Tint = new Color(1f, 1f, 1f, fade * Mathf.Clamp01(since / 0.08f)), Size = new Vector2(high * tex.width / tex.height, high),
-                    Position = new Vector3(middle.x + (i - (text.Length - 1) * 0.5f) * step, middle.y - high * 0.5f, front),
-                });
-            }
+            Number(sprites, points, new Vector2(cat.x, cat.y + 0.46f + DigitHeight * grand * 0.5f + 0.03f * Mathf.Clamp01(since / Seconds)), front,
+                DigitHeight * grand * punch, fade * Mathf.Clamp01(since / 0.08f));
 
-            // 続けて捕った数の肉球
+            // 続けて捕った数の肉球。threes なら、3つの枠を出して、捕った分だけ埋める（あと何匹で大当たりかが見える）
             int n = Mathf.Min(PawMost, streak);
+            if (threes)
+            {
+                int filled = streak < 1 ? 0 : (streak - 1) % 3 + 1;
+                for (int i = 0; i < 3; i++)
+                {
+                    bool on = i < filled;
+                    float k = i == filled - 1 ? Mathf.Clamp01((since - 0.3f) / 0.2f) : 1f, size = PawSize * 1.35f * (on ? k : 0.8f);
+                    if (size < 0.002f) continue;
+                    var tint = !on ? new Color(0.82f, 0.86f, 0.95f, 0.38f) : filled == 3 ? new Color(1f, 0.78f, 0.18f, 1f) : new Color(1f, 1f, 1f, 0.95f);
+                    tint.a *= fade;
+                    sprites.Add(new SplatSprite
+                    {
+                        Texture = _paw, Tint = tint, Size = new Vector2(size, size),
+                        Position = new Vector3(cat.x + (i - 1) * PawGap * 1.4f, cat.y + 0.355f + (PawSize * 1.35f - size) * 0.5f, front),
+                    });
+                }
+                return;
+            }
             for (int i = 0; i < n; i++)
             {
                 float k = Mathf.Clamp01(i == n - 1 ? (since - 0.3f) / 0.2f : since / 0.15f), size = PawSize * k;
@@ -95,6 +104,29 @@ namespace Window.View
                 {
                     Texture = _paw, Tint = new Color(1f, 1f, 1f, 0.95f * fade * k), Size = new Vector2(size, size),
                     Position = new Vector3(cat.x + (i - (n - 1) * 0.5f) * PawGap, cat.y + 0.37f + (PawSize - size) * 0.5f, front),
+                });
+            }
+        }
+
+        /// <summary>遊んでいない間にたまった得点。寝ているネコの上へ、ゆっくり浮かぶ。</summary>
+        public void Gift(List<SplatSprite> sprites, Vector2 cat, float front, int points, float since)
+        {
+            const float seconds = 5f;
+            if (since < 0f || since > seconds) return;
+            Number(sprites, points, new Vector2(cat.x, cat.y + 0.42f + 0.10f * since / seconds), front, DigitHeight, Mathf.Clamp01(since / 0.6f) * Mathf.Clamp01((seconds - since) / 0.8f));
+        }
+
+        void Number(List<SplatSprite> sprites, int points, Vector2 middle, float front, float high, float alpha)
+        {
+            string text = "+" + points;
+            float step = high * DigitStep;
+            for (int i = 0; i < text.Length; i++)
+            {
+                var tex = _digits[text[i] == '+' ? 10 : text[i] - '0'];
+                sprites.Add(new SplatSprite
+                {
+                    Texture = tex, Tint = new Color(1f, 1f, 1f, alpha), Size = new Vector2(high * tex.width / tex.height, high),
+                    Position = new Vector3(middle.x + (i - (text.Length - 1) * 0.5f) * step, middle.y - high * 0.5f, front),
                 });
             }
         }

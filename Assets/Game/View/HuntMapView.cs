@@ -13,14 +13,6 @@ namespace Window.View
     {
         public enum Tap { None, Selected, Bought, Refused, Go }
 
-        // まだ作っていない額と輪郭。薄い線だけを出して、先に顔があることを見せる
-        static readonly float[][] Later =
-        {
-            new[] { -165f, -330f, -245f, -400f, -330f, -470f, -405f, -385f, -440f, -290f, -490f, -150f, -500f, 0f, -470f, 200f, -365f, 300f, -200f, 350f, 0f, 365f,
-                200f, 350f, 365f, 300f, 470f, 200f, 500f, 0f, 490f, -150f, 440f, -290f, 405f, -385f, 330f, -470f, 245f, -400f, 165f, -330f, 0f, -375f, -165f, -330f },
-            new[] { 0f, -220f, 0f, -300f, 0f, -375f }, new[] { -75f, -335f, 0f, -300f, 75f, -335f },
-        };
-
         sealed class Mark
         {
             public HuntNet.Node Node;
@@ -68,9 +60,6 @@ namespace Window.View
             _map = Group("Map");
             var dim = Box(_map.transform, new Vector2(_w * 0.5f, _h * 0.5f), new Vector2(_w * 1.02f, _h * 1.02f), new Color(0.03f, 0.035f, 0.06f, 0.93f));
             dim.name = "Dim";
-            foreach (var path in Later)
-                for (int i = 2; i < path.Length; i += 2)
-                    Line(At(path[i - 2], path[i - 1]), At(path[i], path[i + 1]), 2.2f * _k, new Color(1f, 1f, 1f, 0.10f));
             foreach (var n in HuntNet.Nodes)
             {
                 var m = new Mark { Node = n };
@@ -128,6 +117,10 @@ namespace Window.View
                 case HuntNet.Branch.Rare: return new Color(0.55f, 0.92f, 0.59f);
                 case HuntNet.Branch.Lure:
                 case HuntNet.Branch.Voice: return new Color(0.78f, 0.63f, 1f);
+                case HuntNet.Branch.Stripe: return new Color(1f, 0.91f, 0.35f);
+                case HuntNet.Branch.Nap:
+                case HuntNet.Branch.Ally:
+                case HuntNet.Branch.Chin: return new Color(0.94f, 0.95f, 1f);
                 default: return new Color(1f, 0.75f, 0.35f);
             }
         }
@@ -155,6 +148,16 @@ namespace Window.View
                 case HuntNet.Branch.Voice:
                     return n.Big ? ("王様のひと声", "鳴くと、ネズミがすくんで動けなくなる（1匹に1回）")
                         : n.Step < 2 ? ("猫なで声", "ネズミがいないときに鳴くと、早く出てくる") : ("腹から声を出す", "すくむ時間が長くなる");
+                case HuntNet.Branch.Stripe:
+                    return n.Big ? ("額の大当たり", "続けて捕ると、3匹目ごとに得点が3倍になる")
+                        : n.Step == 3 ? ("電光石火のしま", "すぐ捕ったときの倍率が大きくなる（+0.5倍）") : ("連続のしま", "続けて捕ったときの倍率が、早く大きくなる。上限も +0.5倍");
+                case HuntNet.Branch.Nap:
+                    return n.Big ? ("寝ながら狩る", "遊んでいない間も、寝ているネコが得点をためる（3時間分まで）")
+                        : n.Step % 2 == 1 ? ("寝る子は育つ", "寝ている間にたまる得点が増える") : ("ながながと寝る", "寝ている間の得点を、3時間分長くためておける");
+                case HuntNet.Branch.Ally:
+                    return n.Big ? ("となりのネコと仲直り", "別のネコが塀から降りると、ネズミを続けて追い上げてくれる。ネズミはすくんでいる")
+                        : n.Step % 2 == 1 ? ("追いこみ上手", "追い上げてくれるネズミが、1匹増える") : ("にらみをきかせる", "追い上げられたネズミが、長くすくむ");
+                case HuntNet.Branch.Chin: return ("なわばり拡大", "右の端の先に、新しい塀がつながる");
                 default: return n.Big ? ("執念の二度跳び", "外しても、もう一度だけ跳びつける") : ("でっかい肉球", "少しずれても押さえられる。2つ取ると、ドブネズミも一度で押さえられる");
             }
         }
@@ -169,6 +172,12 @@ namespace Window.View
             foreach (var m in _marks)
                 if (net.Open(m.Node) && (_chosen == null || m.Node.Cost < _chosen.Node.Cost)) _chosen = m;
             Paint(net);
+        }
+
+        /// <summary>得点が、画面の外で増えた。</summary>
+        public void Refresh(HuntNet net)
+        {
+            if (Open) Paint(net);
         }
 
         public void Hide()

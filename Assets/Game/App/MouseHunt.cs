@@ -24,8 +24,9 @@ namespace Window.App
 
         readonly MouseArt _art;
         readonly HuntShow _show;
-        float _sinceCatch = -1f, _frozen, _lines, _called;
-        bool _crept, _pouncing, _aimed;
+        float _sinceCatch = -1f, _sinceGift = -1f, _frozen, _lines, _called;
+        bool _crept, _pouncing, _aimed, _rivalUp;
+        int _gift;
 
         public Mouse Mouse { get; }
         public HuntNet Net { get; }
@@ -40,6 +41,9 @@ namespace Window.App
             Net = net;
             Mouse = new Mouse(seed) { Stats = net.Stats };
         }
+
+        /// <summary>遊んでいない間にたまった得点を、ネコの上に出す。</summary>
+        public void Gift(int points) => (_gift, _sinceGift) = (points, 0f);
 
         /// <summary>ネコの向いている先に、狙えるネズミがいる距離（m）。いなければ負。</summary>
         float Gap(CatBody body, CatMotion motion) => Mouse.Settled ? (Mouse.X - body.X) * motion.Facing : -1f;
@@ -99,6 +103,11 @@ namespace Window.App
         {
             Mouse.Stats = Net.Stats;
             if (_sinceCatch >= 0f) _sinceCatch += dt;
+            if (_sinceGift >= 0f) _sinceGift += dt;
+            // 仲間になった別のネコは、塀の裏へ降りると、そこにいるネズミを塀へ追い上げる
+            bool rivalUp = visitor != null && visitor.Cat.OnWall;
+            if (_rivalUp && !rivalUp) Mouse.Drive();
+            _rivalUp = rivalUp;
             // スローの間は時間が遅く進むので、線はその分速く出す
             _lines = Mathf.MoveTowards(_lines, Soaring(body) ? 1f : Noticing(body) ? 0.3f : 0f, dt * (Soaring(body) || Noticing(body) ? 16f : 5f));
             // 声は、鳴く動きの頭ではなく、口が開いてから聞こえる
@@ -136,7 +145,8 @@ namespace Window.App
                 _show.Voice(sprites, new Vector3(body.X + motion.Facing * 0.24f, body.Y + 0.27f, cat - 0.025f), motion.Facing, _called - VoiceFrom);
             _show.Lines(sprites, new Vector2(x, Mouse.Y + 0.05f), cat + ShowBack, _lines);
             _show.Caught(sprites, new Vector2(body.X + motion.Facing * 0.1f, body.Y), cat + ShowBack, cat - 0.03f, Mouse.LastPoints, Mouse.Streak, _sinceCatch,
-                Mouse.Kind == MouseKind.White ? 1.6f : 1f);
+                Mouse.Kind == MouseKind.White || Mouse.LastThird ? 1.6f : 1f, Stats.Third);
+            _show.Gift(sprites, new Vector2(body.X, body.Y), cat - 0.03f, _gift, _sinceGift);
         }
     }
 }

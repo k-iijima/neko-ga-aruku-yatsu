@@ -49,13 +49,19 @@ namespace Window.App
         IEnumerator Bench(CatStage stage)
         {
             var pipeline = UniversalRenderPipeline.asset;
-            float startX = stage.startX, scale = stage.sceneScale;
+            float startX = stage.Now.startX, scale = stage.sceneScale;
             AudioListener.volume = 0f;
-            foreach (var (name, lean, heavy, s) in new[]
+            foreach (var (name, wall, lean, heavy, s) in new[]
             {
-                ("前", false, true, 0.5f), ("粒を選ぶ", true, true, 0.5f), ("粒を選ぶ+設定", true, false, 0.5f), ("同0.67倍", true, false, 0.67f), ("同1.0倍", true, false, 1f),
+                ("前", 0, false, true, 0.5f), ("粒を選ぶ", 0, true, true, 0.5f), ("粒を選ぶ+設定", 0, true, false, 0.5f), ("同0.67倍", 0, true, false, 0.67f), ("同1.0倍", 0, true, false, 1f),
+                ("次の塀", stage.walls.Length - 1, true, false, 0.5f),
             })
             {
+                stage.Now.startX = startX;
+                float read = Time.realtimeSinceStartup;
+                stage.Select(wall);
+                Debug.Log($"[Bench] 塀 {stage.Now.name} を選ぶ {(Time.realtimeSinceStartup - read) * 1000f:F0}ms");
+                startX = stage.Now.startX;
                 SplatDraw.Lean = lean;
                 pipeline.msaaSampleCount = heavy ? 4 : 1;
                 pipeline.supportsHDR = heavy;
@@ -63,7 +69,7 @@ namespace Window.App
                 stage.sceneScale = s;
                 foreach (float x in new[] { -5f, 1f, 4f })
                 {
-                    stage.startX = x;
+                    stage.Now.startX = x;
                     float before = Time.realtimeSinceStartup;
                     stage.Restart();
                     float restart = (Time.realtimeSinceStartup - before) * 1000f;
@@ -83,7 +89,8 @@ namespace Window.App
                 }
             }
             stage.renderRepeat = 1;
-            stage.startX = startX;
+            stage.Now.startX = startX;
+            stage.Select(0);
             stage.sceneScale = scale;
             stage.Restart();
             AudioListener.volume = 1f;

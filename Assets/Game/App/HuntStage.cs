@@ -1,3 +1,4 @@
+using System;
 using System.IO;
 using UnityEngine;
 using Window.Core;
@@ -55,6 +56,7 @@ namespace Window.App
             _hunt.Mouse.Carry(_store.Caught, streak, _store.Escaped);
             Leaving = false;
             _round++;
+            if (_round == 0) Return();
             return _hunt;
         }
 
@@ -67,7 +69,33 @@ namespace Window.App
             return cue;
         }
 
-        void Save() => _store.Save(_net, _hunt.Mouse);
+        static long Now => DateTimeOffset.UtcNow.ToUnixTimeSeconds();
+
+        void Save() => _store.Save(_net, _hunt.Mouse, Now);
+
+        /// <summary>遊ぶのを中断した。ここから、寝ている間の得点を数え始める。</summary>
+        public void Leave() => Save();
+
+        /// <summary>
+        /// 遊びに戻った。寝ている間の強化があれば、離れていた分の得点を入れる。端末の時計が戻されていれば、何も入れない。
+        /// すぐに書くので、続けて閉じても二重には入らない。
+        /// </summary>
+        public void Return()
+        {
+            Napped = _store.Left > 0 ? _net.Stats.Napped(Now - _store.Left) : 0;
+            if (Napped > 0)
+            {
+                _net.Earn(Napped);
+                _hunt.Gift(Napped);
+                _view?.Refresh(_net);
+            }
+            Save();
+        }
+
+        /// <summary>最後に戻ったときに入った得点。</summary>
+        public int Napped { get; private set; }
+        /// <summary>次の塀へ続けて行ける。</summary>
+        public bool Walls => _net.Stats.Walls;
 
         public void OpenMap()
         {

@@ -21,6 +21,7 @@ namespace Window.App
             public long points;
             public int caught, escaped;
             public string[] taken;
+            public long left;            // 最後に書いた時刻（1970年からの秒）。なければ 0
         }
 
         readonly string _path;
@@ -30,6 +31,8 @@ namespace Window.App
 
         public int Caught { get; private set; }
         public int Escaped { get; private set; }
+        /// <summary>最後に書いた時刻（1970年からの秒）。分からなければ 0。</summary>
+        public long Left { get; private set; }
 
         public void Load(HuntNet net)
         {
@@ -63,14 +66,15 @@ namespace Window.App
                 return;
             }
             net.Load(data.points, data.taken);
-            (Caught, Escaped) = (data.caught, data.escaped);
+            (Caught, Escaped, Left) = (data.caught, data.escaped, data.left);
         }
 
-        public void Save(HuntNet net, Mouse mouse)
+        public void Save(HuntNet net, Mouse mouse, long now = 0)
         {
             (Caught, Escaped) = (mouse.Caught, mouse.Escaped);
             if (_locked) return;
-            var data = new Data { version = Version, points = net.Points, caught = mouse.Caught, escaped = mouse.Escaped, taken = net.Taken.ToArray() };
+            Left = now;
+            var data = new Data { version = Version, points = net.Points, caught = mouse.Caught, escaped = mouse.Escaped, taken = net.Taken.ToArray(), left = now };
             // 書いている途中で落ちても前の記録が残るように、別の名前で書いてから入れ替える
             string part = _path + ".part";
             try

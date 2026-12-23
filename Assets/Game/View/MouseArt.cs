@@ -98,7 +98,7 @@ namespace Window.View
             Vector2 paw = m.Now == Mouse.Act.Nibbling ? new Vector2(0.073f, 0.026f) : m.Now == Mouse.Act.Listening ? new Vector2(0.057f, 0.045f)
                 : m.Now == Mouse.Act.Watching || m.Now == Mouse.Act.Frozen ? new Vector2(0.036f, 0.063f) : Vector2.zero;
             if (paw.x <= 0f) return;
-            float nut = 0.044f * (0.3f + 0.7f * (m.Bonus - 1f) / (Mouse.FullBonus - 1f));
+            float nut = 0.044f * (0.3f + 0.7f * m.Fresh);
             sprites.Add(new SplatSprite
             {
                 Texture = _nut, Tint = new Color(light, light, light, 1f), Size = new Vector2(nut, nut),

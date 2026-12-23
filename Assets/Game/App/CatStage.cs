@@ -15,10 +15,34 @@ namespace Window.App
     [RequireComponent(typeof(Camera))]
     public sealed class CatStage : MonoBehaviour
     {
-        [Header("景色")]
-        public TextAsset splatData;
-        public TextAsset terrainData;
-        public TextAsset laneData;
+        /// <summary>塀1つ分の、景色と当たり判定と見せ方。</summary>
+        [System.Serializable]
+        public sealed class Wall
+        {
+            public string name;
+            public TextAsset splatData, terrainData, laneData;
+            public float startX;
+            public float minX = float.NegativeInfinity;   // これより左へは戻れない（景色の端より手前で止めたいとき）
+            public float fovDeg = 40f;               // 塀が遠いほど狭くして、ネコの写る大きさをそろえる
+            [Header("塀の肌と電線（なければ使わない）")]
+            public Texture2D wallDetail;            // 塀の肌の模様（tools/wall_detail.py）
+            public Vector2 wallDetailSize = Vector2.one;   // 模様1枚の、実際の大きさ（m）
+            public TextAsset wireData;              // 描き足す電線（tools/splat_wires.py）
+            [Header("別のネコ（屋根の縁がなければ出さない）")]
+            public TextAsset roofData;
+            public float visitorRoofX = -4.0f;      // 待つ屋根の横位置
+        }
+
+        /// <summary>読み込んだ塀。次の塀へ移るときに引っかからないように、一度読んだら持っておく。</summary>
+        sealed class Loaded
+        {
+            public SplatCloud Cloud;
+            public LaneData Lane;
+            public WireSet Wires;
+        }
+
+        [Header("塀（0番から始まり、強化を取ると、右の端の先に次がつながる）")]
+        public Wall[] walls;
         public Shader splatShader;
         public Shader spriteShader;
         public Shader presentShader;
@@ -33,10 +57,8 @@ namespace Window.App
         public float catOffset = -0.35f;
 
         [Header("見る側")]
-        public float startX;
         public float kmh = 1.8f;
         public float shutter = 120f;
-        public float fovDeg = 40f;
         [Range(0f, 1f)] public float follow = 0.36f;
         public Vector2 sun = new Vector2(35f, 55f);
         public bool autopilot = true;
@@ -48,17 +70,13 @@ namespace Window.App
         public float edgeMargin = 1.5f;
         public bool loopAtEnd = true;
 
-        [Header("塀の肌と電線（なければ使わない）")]
-        public Texture2D wallDetail;            // 塀の肌の模様（tools/wall_detail.py）
-        public Vector2 wallDetailSize = Vector2.one;   // 模様1枚の、実際の大きさ（m）
         [Range(0f, 1f)] public float wallDetailStrength = 0.5f;
-        public TextAsset wireData;              // 描き足す電線（tools/splat_wires.py）
-
-        [Header("別のネコ（Resources の中のフォルダ。屋根の縁がなければ出さない）")]
-        public TextAsset roofData;
+        [Tooltip("別のネコの絵（Resources の中のフォルダ）")]
         public string visitorRoot = "Visitor";
-        public float visitorRoofX = -4.0f;      // 待つ屋根の横位置
 
+        Loaded[] _loaded;
+        int _at;
+        bool _begun;
         SplatCloud _cloud;
         TerrainGrid _terrain;
         LaneData _lane;
@@ -85,6 +103,23 @@ namespace Window.App
         WireSet _wires;
         static readonly Comparer<SplatSprite> FarFirst = Comparer<SplatSprite>.Create((p, q) => q.Position.z.CompareTo(p.Position.z));
 
+        /// <summary>今の塀。</summary>
+        public Wall Now => walls[_at];
+
+        /// <summary>塀を選ぶ。読んでいなければ読む。次に Restart した時から、その塀になる。</summary>
+        public void Select(int wall)
+        {
+            _at = wall;
+            var w = walls[wall];
+            var l = _loaded[wall] ??= new Loaded
+            {
+                Cloud = new SplatCloud(w.splatData.GetData<byte>()),
+                Lane = JsonUtility.FromJson<LaneData>(w.laneData.text),
+                Wires = w.wireData != null ? new WireSet(JsonUtility.FromJson<WireData>(w.wireData.text)) : null,
+            };
+            (_cloud, _lane, _wires) = (l.Cloud, l.Lane, l.Wires);
+        }
+
         /// <summary>同じ場面を1コマに何回描くか（計測用。FrameProbe が使う）。</summary>
         [System.NonSerialized] public int renderRepeat = 1;
         /// <summary>直前のコマで描いた粒の数（計測用）。</summary>
@@ -92,11 +127,10 @@ namespace Window.App
 
         void OnEnable()
         {
-            if (splatData == null || terrainData == null || laneData == null || splatShader == null || spriteShader == null || presentShader == null) return;
+            if (walls == null || walls.Length == 0 || System.Array.Exists(walls, w => w.splatData == null || w.terrainData == null || w.laneData == null) || splatShader == null || spriteShader == null || presentShader == null) return;
             _camera = GetComponent<Camera>();
-            _cloud = new SplatCloud(splatData.GetData<byte>());
-            _lane = JsonUtility.FromJson<LaneData>(laneData.text);
-            _wires = wireData != null ? new WireSet(JsonUtility.FromJson<WireData>(wireData.text)) : null;
+            _loaded = new Loaded[walls.Length];
+            Select(0);
             _clips = CatClips.FromResources(clipsRoot);
             _splat = new Material(splatShader) { hideFlags = HideFlags.HideAndDontSave };
             _sprite = new Material(spriteShader) { hideFlags = HideFlags.HideAndDontSave };
@@ -141,8 +175,10 @@ namespace Window.App
             _plan = null;
             _music?.Dispose();
             _music = null;
-            _cloud?.Dispose();
+            if (_loaded != null) foreach (var l in _loaded) l?.Cloud.Dispose();
+            _loaded = null;
             _cloud = null;
+            _begun = false;
             _director = null;
             if (_target != null) _target.Release();
             _target = null;
@@ -153,21 +189,24 @@ namespace Window.App
         /// <summary>場面を頭から始める。当たり判定は読み直す（掘った跡などを元に戻すため）。</summary>
         public void Restart()
         {
-            _terrain = TerrainGrid.FromBytes(terrainData.bytes);
+            _terrain = TerrainGrid.FromBytes(Now.terrainData.bytes);
             _director = new CatDirector(_terrain, _lane, _clips, new CatDirector.Settings
             {
-                Mpp = metersPerPixel, Speed = kmh / 3.6f, CatOffset = catOffset, FovDeg = fovDeg, Follow = follow,
+                Mpp = metersPerPixel, Speed = kmh / 3.6f, CatOffset = catOffset, FovDeg = Now.fovDeg, Follow = follow,
                 ToSun = CatDirector.SunDirection(sun.x, sun.y),
-                Start = new Vector3(startX, _cloud.TrackHeight, _cloud.TrackDepth), Autopilot = autopilot,
+                Start = new Vector3(Now.startX, _cloud.TrackHeight, _cloud.TrackDepth), Autopilot = autopilot,
                 Seed = (uint)System.Environment.TickCount,
                 // 景色のある区間の中だけを歩ける。端では止まる
-                MinX = _cloud.TrackMinX + edgeMargin, MaxX = _cloud.TrackMaxX - edgeMargin,
+                MinX = Mathf.Max(_cloud.TrackMinX + edgeMargin, Now.minX), MaxX = _cloud.TrackMaxX - edgeMargin,
             });
             _lastViewTime = -1f;
             if (Application.isPlaying)
             {
                 _hunt ??= HuntStage.Create(_camera);
                 _director.Hunt = _hunt?.Begin((uint)System.Environment.TickCount);
+                // 遊んでいない間に得点をためていたら、寝ている所から始める。押すと、伸びをして起きる
+                if (!_begun && _hunt != null && _hunt.Napped > 0) _director.Motion.StartAsleep();
+                _begun = true;
             }
             // 別のネコは、来るとネズミを追い払う。最初の1匹を捕るまでは出さない（初めの遊びを邪魔しない）
             if (_hunt == null || _director.Hunt.Mouse.Caught > 0) _director.Visitor = Visitor();
@@ -177,12 +216,12 @@ namespace Window.App
         /// <summary>奥の屋根で待つ別のネコ。絵か屋根の縁がなければ null（出さない）。</summary>
         CatVisitor Visitor()
         {
-            if (roofData == null || !Application.isPlaying) return null;
-            var roofs = JsonUtility.FromJson<RoofData>(roofData.text);
+            if (Now.roofData == null || !Application.isPlaying) return null;
+            var roofs = JsonUtility.FromJson<RoofData>(Now.roofData.text);
             // 絵は一度だけ読む。1周ごとに読み直すと、強化の画面から戻るときに引っかかる
             _visitorClips ??= System.Array.ConvertAll(CatVisitor.Names, n => CatClips.Load($"{visitorRoot}/{n}"));
             if (roofs.edges == null || roofs.edges.Length == 0 || System.Array.IndexOf(_visitorClips, null) >= 0) return null;
-            return new CatVisitor(_visitorClips, metersPerPixel, roofs.Nearest(visitorRoofX), _terrain, _lane);
+            return new CatVisitor(_visitorClips, metersPerPixel, roofs.Nearest(Now.visitorRoofX), _terrain, _lane);
         }
 
         void Update()
@@ -194,7 +233,12 @@ namespace Window.App
                 _stickFinger = NoFinger;
                 _sound?.Advance(Time.deltaTime);
                 Music();
-                if (_hunt.Leaving) Restart();
+                if (_hunt.Leaving)
+                {
+                    // 次の塀。強化を取るまでは、同じ塀をくり返す。読んでいない塀は、画面が暗いここで読む
+                    Select(_hunt.Walls ? (_at + 1) % walls.Length : 0);
+                    Restart();
+                }
                 return;
             }
             ReadInput();
@@ -211,6 +255,16 @@ namespace Window.App
                 else Restart();
             }
         }
+
+        // スマホでは、別のアプリに移った時に true、戻った時に false で呼ばれる。起動した直後にも false で呼ばれることがある
+        void OnApplicationPause(bool paused)
+        {
+            if (_hunt == null) return;
+            if (paused) _hunt.Leave();
+            else _hunt.Return();
+        }
+
+        void OnApplicationQuit() => _hunt?.Leave();
 
         void Music()
         {
@@ -416,13 +470,13 @@ namespace Window.App
             var view = _director.View(w, h, dt);
             view.ShutterTravel = _director.CameraSpeed / shutter;
             view.Now = _director.Time;
-            if (wallDetail != null && wallDetailStrength > 0f)
+            if (Now.wallDetail != null && wallDetailStrength > 0f)
             {
-                view.Detail = wallDetail;
+                view.Detail = Now.wallDetail;
                 view.DetailDepth = _lane.At(_director.Body.X);
                 view.DetailBand = 0.3f;
                 view.DetailStrength = wallDetailStrength;
-                view.DetailSize = wallDetailSize;
+                view.DetailSize = Now.wallDetailSize;
             }
             _sprites.Clear();
             _director.Sprites(_sprites, view.Position.y);

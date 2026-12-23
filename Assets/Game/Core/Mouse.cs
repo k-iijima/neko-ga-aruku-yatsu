@@ -46,13 +46,15 @@ namespace Window.Core
         float _wait = 1.5f, _length, _seen, _react = -1f, _speed, _run, _spotX, _bored, _fall;
         bool _diving, _wasHeld;
 
-        // 得点。食べ始めてから捕るまでが FullSeconds 以内なら FullBonus 倍で、LeastSeconds で 1 倍まで下がる
-        public const float FullBonus = 3f, FullSeconds = 3f, LeastSeconds = 10f;
-        const float StreakBonus = 0.1f, StreakMost = 2f, CowerSeconds = 2.2f, CowerRun = 0.55f;
+        // 得点。食べ始めてから捕るまでが FullSeconds 以内なら Stats.Swift 倍で、LeastSeconds で 1 倍まで下がる
+        public const float FullSeconds = 3f, LeastSeconds = 10f;
+        const float CowerSeconds = 2.2f, CowerRun = 0.55f;
         const int WhiteFrom = 5;                       // これだけ捕ってから、白いネズミが来る
         const float WhiteChance = 0.05f;
         float _eating;
-        bool _second, _cower, _shrugged, _froze, _voiced;
+        bool _herded, _second, _cower, _shrugged, _froze, _voiced;
+        int _driven;                                    // これから塀へ追い上げられてくる数
+        const float DrivenAfter = 0.35f, DrivenLeast = 1.0f;
         int _away = 1, _hops;
         float _hop;
         const float HopLength = 0.28f, HopHeight = 0.05f, LureAfter = 2.2f;
@@ -72,8 +74,11 @@ namespace Window.Core
         public MouseKind Kind { get; private set; }
         /// <summary>2匹いっしょか。2匹目は、同じように動き、一度に捕れる。</summary>
         public bool Twin { get; private set; }
-        /// <summary>今捕れば付く、速さの倍率（1〜3）。食べている木の実の大きさで見せる。</summary>
-        public float Bonus => FullBonus - (FullBonus - 1f) * Math.Max(0f, Math.Min(1f, (_eating - FullSeconds - Stats.Savor) / (LeastSeconds - FullSeconds)));
+        /// <summary>今捕れば付く、速さの倍率（1 から Stats.Swift）。食べている木の実の大きさ（Fresh）で見せる。</summary>
+        public float Bonus => 1f + (Stats.Swift - 1f) * Fresh;
+        public float Fresh => 1f - Math.Max(0f, Math.Min(1f, (_eating - FullSeconds - Stats.Savor) / (LeastSeconds - FullSeconds)));
+        /// <summary>最後に捕ったときに、3匹目ごとの大当たりが入った。</summary>
+        public bool LastThird { get; private set; }
         /// <summary>最後に捕ったネズミの得点。</summary>
         public int LastPoints { get; private set; }
 
@@ -180,11 +185,13 @@ namespace Window.Core
                 return false;
             }
             LastPoints = 0;
+            LastThird = false;
             for (int i = 0; i < (Twin ? 2 : 1); i++)
             {
                 Caught++;
                 Streak++;
-                LastPoints += (int)Math.Round(Worth(Kind) * Stats.Points * Bonus * Math.Min(StreakMost, 1f + StreakBonus * (Streak - 1)));
+                LastPoints += (int)Math.Round(Worth(Kind) * Stats.Points * Bonus * Stats.ChainBonus(Streak));
+                LastThird |= Stats.IsThird(Streak);
             }
             _react = -1f;
             Begin(Act.Held, HoldSeconds);
@@ -217,12 +224,19 @@ namespace Window.Core
                 _froze = true;
                 if (_voiced)
                 {
-                    Begin(Act.Frozen);
+                    Begin(Act.Frozen, Stats.Freeze);
                     Happened?.Invoke("ネズミがすくんだ");
                 }
                 else if (Now == Act.Nibbling) Begin(Act.Listening, ListenSeconds + KindWarn + Stats.Warn);
             }
             else if (_voiced && Now == Act.Frozen) Time = 0f;
+        }
+
+        /// <summary>別のネコが塀の裏へ降りて、ネズミを追い上げた。続けて Stats.Herd 匹が、塀へ逃げてきて、すくむ。</summary>
+        public void Drive()
+        {
+            _driven = Stats.Herd;
+            if (_driven > 0 && Now == Act.Away) _wait = Math.Min(_wait, Time + DrivenAfter);
         }
 
         void Flee(int side, string why)
@@ -290,7 +304,10 @@ namespace Window.Core
                     X += Facing * step;
                     Ran += step;
                     if (_hop > 0f) Y += HopHeight * (float)Math.Sin(Math.PI * Math.Min(1f, left / _hop));
-                    if (left < 0.004f) Begin(Act.Nibbling, Between(1.9f, 2.6f) - 0.6f * Wary);
+                    if (left >= 0.004f) break;
+                    if (_herded) Begin(Act.Frozen, Stats.Cower);
+                    else Begin(Act.Nibbling, Between(1.9f, 2.6f) - 0.6f * Wary);
+                    _herded = false;
                     break;
                 case Act.Nibbling:
                     // ふつうに歩いて近づくと、足音で早く顔を上げる
@@ -329,7 +346,7 @@ namespace Window.Core
                     if (_react < 0f && Time > CowerSeconds) Flee(away, "跳びつきをかわした");
                     break;
                 case Act.Frozen:
-                    if (_react >= 0f || Time < Stats.Freeze) break;
+                    if (_react >= 0f || Time < _length) break;
                     Facing = away;
                     Begin(Act.Nibbling, Between(1.3f, 2.2f));
                     break;
@@ -369,6 +386,7 @@ namespace Window.Core
             if (_fall < 5f) return;
             Begin(Act.Away);
             _wait = (_wasHeld ? Between(1.6f, 2.6f) : Between(1.8f, 3.2f)) - Stats.Sooner;
+            if (_driven > 0) _wait = Math.Min(_wait, DrivenAfter);
             Choose();
         }
 
@@ -386,9 +404,14 @@ namespace Window.Core
         bool Come(in Prowler cat, TerrainGrid terrain, float minX, float maxX)
         {
             int side = cat.Facing;
+            float from = cat.X, level = cat.Y;
             float reach = ComeGap + (cat.Moving ? WalkLead : 0f), spot = cat.X + side * reach;
-            if (spot < minX - 0.8f || spot > maxX + 0.8f) return false;
-            if (!Flat(terrain, cat.X, side, reach + (Twin ? 0.35f : 0.2f), cat.Y)) return false;
+            bool Fits(float at) => spot >= minX - 0.8f && spot <= maxX + 0.8f && Flat(terrain, from, side, at + (Twin ? 0.35f : 0.2f), level);
+            // 追い上げられてきたネズミは、別のネコが降りてすぐに出したいので、近くても出る
+            while (_driven > 0 && reach > DrivenLeast && !Fits(reach)) spot = cat.X + side * (reach -= 0.1f);
+            if (!Fits(reach)) return false;
+            _herded = _driven > 0;
+            if (_herded) _driven--;
             _spotX = spot;
             X = spot - side * ComeRun;
             Y = terrain.GroundBelow(X, cat.Y + 0.1f) - Below;
@@ -401,7 +424,7 @@ namespace Window.Core
             _hops = 0;
             _hop = 0f;
             Begin(Act.Coming);
-            Happened?.Invoke("ネズミが来た");
+            Happened?.Invoke(_herded ? "ネズミが追い上げられてきた" : "ネズミが来た");
             return true;
         }
     }
