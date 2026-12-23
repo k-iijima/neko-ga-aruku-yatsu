@@ -64,6 +64,7 @@ namespace Window.App
         LaneData _lane;
         CatClips _clips;
         CatDirector _director;
+        MouseHunt _hunt;
         Material _splat, _sprite, _present, _blit;
         RenderTexture _target;
         GameObject _quad;
@@ -152,7 +153,15 @@ namespace Window.App
                 MinX = _cloud.TrackMinX + edgeMargin, MaxX = _cloud.TrackMaxX - edgeMargin,
             });
             _lastViewTime = -1f;
-            _director.Visitor = Visitor();
+            var art = Application.isPlaying ? MouseArt.FromResources("Mouse") : null;
+            if (art != null)
+            {
+                var old = _hunt?.Mouse;
+                _director.Hunt = _hunt = new MouseHunt(art, (uint)System.Environment.TickCount);
+                if (old != null) _hunt.Mouse.Carry(old);
+            }
+            // 別のネコは、来るとネズミを追い払う。最初の1匹を捕るまでは出さない（初めの遊びを邪魔しない）
+            if (art == null || _hunt.Mouse.Caught > 0) _director.Visitor = Visitor();
             if (_plan != null) _director.Foley.Cue = _plan.On;
         }
 
@@ -183,9 +192,9 @@ namespace Window.App
         /// <summary>
         /// 左の親指でスティック、右の親指でボタン。
         /// - スティック: 画面の左半分のどこでも、押した所が中心になる。左右に倒している間その向きへ歩き、戻すと止まる。
-        ///   上へ倒すと跳ぶ（倒すたびに1回）。
+        ///   浅く倒すと忍び足。上へ倒すと跳ぶ（倒すたびに1回）。
         /// - 右下のボタン: 声（ふだんは鳴き、別のネコが近いと威嚇）。その上のボタン: 跳ぶ。
-        /// キーボードは、左右の矢印（A、D）で歩き、スペースか上の矢印で跳び、M か下の矢印で声。
+        /// キーボードは、左右の矢印（A、D）で歩き（Shift と一緒なら忍び足）、スペースか上の矢印で跳び、M か下の矢印で声。
         /// どれも CatDirector の同じ入口に入れる。
         /// </summary>
         void ReadInput()
@@ -193,6 +202,7 @@ namespace Window.App
             int move = 0;
             if (Input.GetKey(KeyCode.RightArrow) || Input.GetKey(KeyCode.D)) move = 1;
             else if (Input.GetKey(KeyCode.LeftArrow) || Input.GetKey(KeyCode.A)) move = -1;
+            float pace = Input.GetKey(KeyCode.LeftShift) || Input.GetKey(KeyCode.RightShift) ? CatDirector.Creep : 1f;
             // 跳ぶのは、押している向きを入れた後にする（跳ぶ向きは、その向きで決まる）
             _jumpPressed = false;
             bool jump = Input.GetKeyDown(KeyCode.Space) || Input.GetKeyDown(KeyCode.UpArrow);
@@ -221,12 +231,14 @@ namespace Window.App
                 bool upright = lean.y > Mathf.Abs(lean.x) * 2f;
                 if (lean.x > dead && !upright) move = 1;
                 else if (lean.x < -dead && !upright) move = -1;
+                if (Mathf.Abs(lean.x) < StickRadius() * CreepLean) pace = CatDirector.Creep;
                 // 上へ倒したら跳ぶ。戻すまで、もう一度は跳ばない。斜め上なら、その向きへ跳ぶ
                 bool up = lean.y > StickRadius() * 0.6f && lean.y > Mathf.Abs(lean.x);
                 if (up && !_stickJumped) jump = true;
                 _stickJumped = up;
             }
             _director.Move = move;
+            _director.Pace = pace;
             if (jump) _director.Jump();
         }
 
@@ -251,6 +263,7 @@ namespace Window.App
         }
 
         float StickRadius() => Screen.height * 0.13f;
+        const float CreepLean = 0.7f;            // スティックの傾きがこれより浅ければ、忍び足（半径に対する割合）
 
         /// <summary>声のボタンの場所（画面の右下。左上が原点の画素）。大きさは画面の高さの 16%。</summary>
         Rect HissButton()
@@ -282,7 +295,8 @@ namespace Window.App
             var old = GUI.color;
             GUI.color = new Color(1f, 1f, 1f, _director.Motion.Calling ? 0.9f : 0.55f);
             GUI.DrawTexture(HissButton(), _hissIcon);
-            GUI.color = new Color(1f, 1f, 1f, 0.55f);
+            // 前足がネズミに届く所まで来たら、跳ぶボタンを濃くする
+            GUI.color = new Color(1f, 1f, 1f, _hunt != null && _hunt.InReach(_director.Body, _director.Motion) ? 0.95f : 0.55f);
             GUI.DrawTexture(JumpButton(), _jumpIcon);
             if (_stickFinger != NoFinger)
             {
@@ -292,6 +306,9 @@ namespace Window.App
                 var knob = centre + new Vector2(lean.x, -lean.y);
                 GUI.color = new Color(1f, 1f, 1f, 0.35f);
                 GUI.DrawTexture(new Rect(centre.x - r, centre.y - r, r * 2f, r * 2f), _discIcon);
+                // 内側の輪は、忍び足の範囲
+                float inner = r * CreepLean;
+                GUI.DrawTexture(new Rect(centre.x - inner, centre.y - inner, inner * 2f, inner * 2f), _discIcon);
                 GUI.color = new Color(1f, 1f, 1f, 0.7f);
                 GUI.DrawTexture(new Rect(knob.x - r * 0.45f, knob.y - r * 0.45f, r * 0.9f, r * 0.9f), _discIcon);
             }

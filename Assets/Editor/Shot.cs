@@ -39,6 +39,9 @@ namespace Window.EditorTools
     ///   -digterrain "x0,y0,x1,y1" -phys で、当たり判定だけを掘る（今の舞台にない高さの段を試す）
     ///   -jumps "3.2,7"           -phys で、その秒に跳ぶ入力を入れる
     ///   -moves "0:1,6:0,8:-1"    -phys で、その秒から進む向きを変える（右 1、左 -1、止まる 0）。なければ右へ歩き続ける
+    ///   -creep "2:1,5:0"         -phys で、その秒から忍び足にする（1）、ふつうの歩きに戻す（0）
+    ///   -mouse 1                 -phys で、塀にネズミを来させる。"auto,1,0.6" なら、忍び寄って捕る操縦が操作する
+    ///                          （向きと、跳ぶ距離。-moves は使わない）
     ///   -visitor "フォルダ,屋根x"   -phys で、奥の屋根から別のネコを来させる
     ///   -hiss 3                  -phys で、その秒に声を出させる
     ///   -from 28                 -phys で、その秒までは進めるだけで、絵を書き出さない（長く止まった後の仕草を撮るとき）
@@ -389,6 +392,16 @@ namespace Window.EditorTools
             // -wires 1 は、描き足す電線（Assets/DevData/名前.wires.json、tools/splat_wires.py）を描く
             WireSet wires = Arg("-wires") != null && File.Exists($"Assets/DevData/{name}.wires.json")
                 ? new WireSet(JsonUtility.FromJson<WireData>(File.ReadAllText($"Assets/DevData/{name}.wires.json"))) : null;
+            var creeps = new List<(float time, bool on)>();
+            foreach (string c in (Arg("-creep") ?? "").Split(',', StringSplitOptions.RemoveEmptyEntries)) creeps.Add((Num(c.Split(':')[0]), c.Split(':')[1] == "1"));
+            HuntBot bot = null;
+            if (Arg("-mouse") != null)
+            {
+                director.Hunt = new MouseHunt(MouseArt.FromResources("Mouse"), (uint)Num(Arg("-seed") ?? "1"));
+                director.Hunt.Mouse.Happened = what => log.Append($" {director.Time:F2}s {what}@x{director.Hunt.Mouse.X:F1}、主役@x{director.Body.X:F1}");
+                string[] b = Arg("-mouse").Split(',');
+                if (b[0] == "auto") bot = new HuntBot(b.Length > 1 ? (int)Num(b[1]) : 1, b.Length > 2 ? Num(b[2]) : 9f);
+            }
             float hissAt = Num(Arg("-hiss") ?? "-1");      // -hiss 3 は、その秒に声を出させる（ふだんは鳴く。別のネコが近ければ威嚇）
             // -jumps "3.2,7" は、その秒に跳ぶ入力を入れる。受け付けられたかを記録する
             var jumps = new List<float>();
@@ -403,6 +416,8 @@ namespace Window.EditorTools
             for (int i = 0; i < frames; i++)
             {
                 foreach (var (time, side) in moves) if (i / fps >= time) director.Move = side;
+                foreach (var (time, on) in creeps) if (i / fps >= time) director.Pace = on ? CatDirector.Creep : 1f;
+                if (bot != null && bot.Play(director, 1f / fps)) log.Append($" {director.Time:F2}s 跳びつく");
                 while (jumps.Count > 0 && i / fps >= jumps[0])
                 {
                     log.Append($" {director.Time:F2}s 跳ぶ入力→{(director.Jump() ? "跳んだ" : "受け付けない")}@x{director.Body.X:F1}");

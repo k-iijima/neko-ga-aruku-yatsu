@@ -82,6 +82,8 @@ namespace Window.Core
 
         /// <summary>進む向きを押されている。壁や端で進めずに止まっていても、押されている間は座らない。</summary>
         public bool Pushed;
+        /// <summary>忍び寄っている途中で止まり、片足を上げたまま固まっている。歩きの絵の、その姿勢を保つ。</summary>
+        public bool Frozen;
 
         /// <summary>振り向いている最中か。その間は体を進めない。</summary>
         public bool Turning => _turn > 0f;
@@ -398,7 +400,7 @@ namespace Window.Core
                 else if (_gaitHold <= 0f) run = Clip == CatClip.Run ? speed > WalkBelow : speed > RunAbove;
                 next = run ? CatClip.Run : CatClip.Walk;
                 // 歩きの絵のまま止まっていたら、止まっている間の動きに変える
-                _still = speed < 0.02f ? _still + dt : 0f;
+                _still = speed < 0.02f && !Frozen ? _still + dt : 0f;
                 if (!run && _still > IdleAfter) next = CatClip.Idle;
                 // 止まったまましばらくすると、座る
                 if (next == CatClip.Idle && SitDownSeconds > 0f && !Pushed && _still > IdleAfter + SitAfter)

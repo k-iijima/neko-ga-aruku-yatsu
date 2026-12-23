@@ -35,7 +35,8 @@ namespace Window.EditorTools
                 detail.textureCompression = TextureImporterCompression.Uncompressed;
                 return;
             }
-            bool cat = assetPath.StartsWith("Assets/DevData/Resources/Cat/") || assetPath.StartsWith("Assets/DevData/Resources/Visitor/");
+            bool cat = assetPath.StartsWith("Assets/DevData/Resources/Cat/") || assetPath.StartsWith("Assets/DevData/Resources/Visitor/")
+                || assetPath.StartsWith("Assets/DevData/Resources/Mouse/");
             if (!cat && !assetPath.StartsWith("Assets/Generated/icon/")) return;
             var importer = (TextureImporter)assetImporter;
             if (cat)

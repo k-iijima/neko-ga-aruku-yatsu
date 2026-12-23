@@ -91,7 +91,8 @@ namespace Window.Core
         /// </summary>
         /// <param name="terrain">地形。bound と一緒に渡すと、平らな所では、しゃがんで踏み切り、前足から着地する動きで跳ぶ。</param>
         /// <param name="bound">同じ高さの足場へ跳ぶ動き（跳び越すのと同じ物）。</param>
-        public static bool Jump(CatBody body, CatMotion motion, int move, float walkSpeed, TerrainGrid terrain = null, CatPath bound = null)
+        /// <param name="length">平らな所で跳ぶ距離（m）。獲物に跳びつくときは、獲物までの距離に合わせる。</param>
+        public static bool Jump(CatBody body, CatMotion motion, int move, float walkSpeed, TerrainGrid terrain = null, CatPath bound = null, float length = BoundLength)
         {
             if (motion.Turning || motion.Calling || motion.Seated) return false;
             if (move != 0 && move != motion.Facing) return false;
@@ -109,7 +110,7 @@ namespace Window.Core
                 // 着く所が同じ高さで、途中にぶつかる物がなければ、決まった動きで跳ぶ（しゃがむ、踏み切る、前足から着く）。
                 // 放物線で跳ぶと、絵が1コマで空中の姿勢に替わり、着地も伸びた姿勢のまま歩きに戻る
                 float half = CatBody.Width * 0.5f;
-                float toX = body.X + side * BoundLength;
+                float toX = body.X + side * length;
                 float land = terrain.GroundBelow(toX, body.Y + CatBody.StepUp + 0.02f);
                 // 着く所は、前の端だけでなく、後ろ足の下にも足場がいる（切れ目の向こうに、前半分だけ掛かる所へは、この動きで跳ばない）
                 bool level = Math.Abs(land - body.Y) <= CatBody.StepUp

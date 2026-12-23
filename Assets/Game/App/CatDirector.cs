@@ -44,6 +44,11 @@ namespace Window.App
         /// 離して 0 にすると、足をそろえる所まで歩いてから止まる。
         /// </summary>
         public int Move { get; set; }
+        /// <summary>歩く速さの割合。1 がふつう、Creep が忍び足。絵は進んだ距離で進むので、足はすべらない。</summary>
+        public float Pace { get; set; } = 1f;
+        public const float Creep = 0.5f;
+        /// <summary>塀に来るネズミを狙う遊び（試作）。絵がなければ null。</summary>
+        public MouseHunt Hunt;
         /// <summary>カメラが横へ動いている速さ（m/s）。動きのぶれに使う。</summary>
         public float CameraSpeed { get; private set; }
 
@@ -88,6 +93,8 @@ namespace Window.App
         float _leftover, _centreUp, _centreX, _shiftVelocity, _shiftVelocityX, _followX = -1f, _cameraX, _look = 1f, _standPhase;
         const float StandSlack = 0.04f;               // 足がそろったとみなす幅（歩きの1周を 1 として）
         const float CameraLag = 0.25f, LookLag = 0.6f;
+        const float FramingShift = 0.11f, FramingLag = 0.35f;   // 獲物がいる間、ネコを画面の後ろへ寄せる量（画面の幅に対する割合）と、寄せる速さ（秒）
+        float _framing;
         bool _viewStarted, _wantHiss;
         CatClip _wantCall = CatClip.Meow;
         const float RivalRange = 2.5f;               // 別のネコがこの距離より近ければ、鳴かずに威嚇する（m）
@@ -184,7 +191,10 @@ namespace Window.App
                 Motion.BeginRise();
                 return false;
             }
-            return CatPilot.Jump(Body, Motion, Move, _s.Speed, _terrain, _over);
+            bool aimed = Hunt != null && Hunt.InReach(Body, Motion);
+            if (!CatPilot.Jump(Body, Motion, Move, _s.Speed, _terrain, _over, Hunt?.Leap(Body, Motion) ?? CatPilot.BoundLength)) return false;
+            Hunt?.Jumped(aimed);
+            return true;
         }
 
         /// <summary>
@@ -248,7 +258,9 @@ namespace Window.App
                 }
                 if (Motion.Turning) acting = false;
                 // 止まるときは、片足を上げたまま固まらないように、足がそろう所まで歩いてから止まる（半周、約15cm 以内）
-                if (side == 0 && Motion.Clip == CatClip.Walk && Body.Grounded && !Body.Blocked && !Standing()) side = Motion.Facing;
+                // 獲物に忍び寄っている間は、片足を上げたまま、その場で固まる
+                Motion.Frozen = Hunt != null && Hunt.Freeze(Body, Motion, Move, Pace, Step);
+                if (side == 0 && !Motion.Frozen && Motion.Clip == CatClip.Walk && Body.Grounded && !Body.Blocked && !Standing()) side = Motion.Facing;
                 if (Move != _slipped) _slipped = 0;
                 if (_s.Autopilot && acting)
                 {
@@ -259,13 +271,15 @@ namespace Window.App
                 // ネコは自分から足場を踏み外さない。降りる・跳び越すを始めないまま端まで来たら、そこで止まる
                 if (side != 0 && Body.Maneuver == CatManeuver.None && CatPilot.EdgeAhead(_terrain, Body, side)) side = 0;
                 if (_s.MaxX > _s.MinX && ((side > 0 && Body.X >= _s.MaxX) || (side < 0 && Body.X <= _s.MinX))) side = 0;
-                Body.Step(_terrain, Step, side * _s.Speed * Motion.SpeedScale, 0f);
+                Body.Step(_terrain, Step, side * _s.Speed * (Move != 0 ? Pace : 1f) * Motion.SpeedScale, 0f);
                 // 跳んで、前足だけが角に掛かった。よじ登るか、ずり落ちるかを決める
                 CatPilot.Catch(_terrain, Body, _scramble, _slip);
                 Motion.Pushed = Move != 0;
                 Motion.Advance(Body, Step);
                 Foley.Advance(Motion);
                 Butterfly.Advance(Motion, Body, _terrain, _lane, Step);
+                Hunt?.Advance(Body, Motion, _terrain, Visitor, Move, Pace, _s.MinX, _s.MaxX, Step);
+                _framing += ((Hunt != null && Hunt.Framing(Body, Motion) ? 1f : 0f) - _framing) * (1f - Mathf.Exp(-Step / FramingLag));
 
                 // カメラは、ネコの少し先を写すように横へ付いていく。向きを変えたら、先を写す側もゆっくり入れ替える
                 _look += (Motion.Facing - _look) * (1f - Mathf.Exp(-Step / LookLag));
@@ -313,6 +327,7 @@ namespace Window.App
             float wantY = _s.Follow * height - view.Fy * (Body.Y + ahead + _centreHeight - view.Position.y) / depth;
             // 横も、ネコが画面の決めた位置から外れないように追う。車は一定の速さで進むので、遅れたネコは写す範囲のほうを寄せて残す
             float follow = Mathf.Lerp(1f - _followX, _followX, (_look + 1f) * 0.5f);
+            follow -= FramingShift * _framing * _look;
             float wantX = follow * width - view.Fx * (Body.X - view.Position.x) / depth;
             if (!_viewStarted || dt <= 0f)
             {
@@ -508,6 +523,7 @@ namespace Window.App
             if (posing) Pose.Sprites(sprites, (p, under) => Stand(p, under ? 0.001f : 0f, under ? _fadeFront : front), lit);
             else sprites.Add(Board(tex, foot, size, placed.Alpha, 0f, front));
             Butterfly.Sprites(sprites, _s.ToSun, lit);
+            Hunt?.Sprites(sprites, _lane, Body, Motion);
             if (_stuckShown > 0.01f)
             {
                 // 「これ以上行けない」印。鼻先の少し先、頭の高さに、ネコより手前に出す。景色を隠さない大きさと濃さにする
