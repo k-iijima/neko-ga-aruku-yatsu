@@ -9,6 +9,8 @@ namespace Window.App
     [Serializable]
     public sealed class CatClipMeta
     {
+        /// <summary>絵を縮めて配るとき（ブラウザ版。tools/web_project.py）の、元の大きさに対する割合。ほかの値は、元の絵の画素のまま。</summary>
+        public float tex_scale = 1f;
         public float cx, cy, fps = 24f, ground_px_per_frame, mpp_scale = 1f, dx_px, dy_px, duration, air_accel_px, land_px, standoff_px, catch_at, floor_px, spot_px;
         public float air_from = 0.25f, air_to = 0.9f, enter_phase, exit_phase;
         public float[] path_u, path_v, foot_px, lift_px;
@@ -44,6 +46,10 @@ namespace Window.App
         /// 画面は1秒に60回描くので、絵の刻みが粗いと、同じ絵が続く回と続かない回ができて動きががたつく。
         /// </summary>
         public float Fps => Meta.fps > 0f ? Meta.fps : 24f;
+
+        /// <summary>絵の、元の大きさ（画素）。</summary>
+        public float Width(Texture2D tex) => tex.width / Meta.tex_scale;
+        public float Height(Texture2D tex) => tex.height / Meta.tex_scale;
 
         float[] Lift(float mpp)
         {

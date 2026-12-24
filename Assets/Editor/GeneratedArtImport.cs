@@ -54,6 +54,12 @@ namespace Window.EditorTools
                 {
                     name = "Android", overridden = true, format = TextureImporterFormat.ASTC_4x4, maxTextureSize = 2048,
                 });
+                // ブラウザ版は、PC 向け（DXT）とスマホ向け（ASTC）を作り分ける（WebBuild）
+                importer.SetPlatformTextureSettings(new TextureImporterPlatformSettings
+                {
+                    name = "WebGL", overridden = true, format = TextureImporterFormat.Automatic,
+                    textureCompression = TextureImporterCompression.Compressed, maxTextureSize = 2048,
+                });
                 return;
             }
             importer.textureType = TextureImporterType.Default;

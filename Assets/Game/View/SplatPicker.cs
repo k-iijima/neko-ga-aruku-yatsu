@@ -24,11 +24,15 @@ namespace Window.View
         readonly Box[] _boxes;
         readonly uint[] _picked;
         GraphicsBuffer _list, _quads;
+        Texture2D _tex;
+        int _room;
         int _count;
 
         public int Count => _count;
         public GraphicsBuffer List => _list;
         public GraphicsBuffer Quads => _quads;
+        /// <summary>選んだ番号を置いたテクスチャ（SplatCloud.InTextures のとき。ふだんは null）。</summary>
+        public Texture2D Tex => _tex;
 
         public SplatPicker(SplatCloud cloud, int count)
         {
@@ -86,11 +90,18 @@ namespace Window.View
         public void Upload()
         {
             if (_count == 0) return;
-            if (_list == null || _list.count < _count)
+            if (_room < _count)
             {
                 Dispose();
                 int size = Mathf.Min(_picked.Length, Mathf.Max(65536, _count * 3 / 2));
-                _list = new GraphicsBuffer(GraphicsBuffer.Target.Structured, size, sizeof(uint));
+                if (_cloud.SplatTex != null)
+                {
+                    int down = (size + SplatCloud.Across - 1) / SplatCloud.Across;
+                    size = down * SplatCloud.Across;
+                    _tex = SplatCloud.Data(SplatCloud.Across, down, TextureFormat.RFloat);
+                }
+                else _list = new GraphicsBuffer(GraphicsBuffer.Target.Structured, size, sizeof(uint));
+                _room = size;
                 // 粒1つを頂点4つの四角で描く。頂点の番号 / 4 が、列の中の順番になる
                 _quads = new GraphicsBuffer(GraphicsBuffer.Target.Index, size * 6, sizeof(uint));
                 var quads = new uint[size * 6];
@@ -101,7 +112,14 @@ namespace Window.View
                 }
                 _quads.SetData(quads);
             }
-            _list.SetData(_picked, 0, 0, _count);
+            if (_tex == null)
+            {
+                _list.SetData(_picked, 0, 0, _count);
+                return;
+            }
+            var texels = _tex.GetRawTextureData<float>();
+            for (int i = 0; i < _count; i++) texels[i] = _picked[i];
+            _tex.Apply(false);
         }
 
         public void Dispose()
@@ -109,6 +127,9 @@ namespace Window.View
             _list?.Dispose();
             _quads?.Dispose();
             _list = _quads = null;
+            if (_tex != null) UnityEngine.Object.DestroyImmediate(_tex);
+            _tex = null;
+            _room = 0;
         }
     }
 }

@@ -100,7 +100,8 @@ namespace Window.App
         void Start()
         {
             QualitySettings.vSyncCount = 0;
-            Application.targetFrameRate = targetFrameRate;
+            // ブラウザでは、画面の更新に合わせるのをブラウザに任せる
+            Application.targetFrameRate = Application.platform == RuntimePlatform.WebGLPlayer ? -1 : targetFrameRate;
             Debug.Log($"[Probe] 起動から {Time.realtimeSinceStartup:F1} 秒で最初の画面");
             Debug.Log($"[Probe] {SystemInfo.deviceModel} / {SystemInfo.graphicsDeviceName} / {SystemInfo.graphicsDeviceType} / 画面 {Screen.width}x{Screen.height} {Screen.currentResolution.refreshRateRatio.value:F0}Hz");
         }

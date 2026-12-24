@@ -67,7 +67,7 @@ namespace Window.App
             int o = frame * Points * 2;
             if (m == null || m.Length < o + Points * 2 || m[o] < 0f) return false;
             for (int i = 0; i < Points; i++)
-                to[i] = new Vector2(at.x + (m[o + i * 2] / tex.width - 0.5f) * size.x, at.y + m[o + i * 2 + 1] / tex.height * size.y);
+                to[i] = new Vector2(at.x + (m[o + i * 2] / clip.Width(tex) - 0.5f) * size.x, at.y + m[o + i * 2 + 1] / clip.Height(tex) * size.y);
             return true;
         }
 

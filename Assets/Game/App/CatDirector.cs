@@ -371,7 +371,7 @@ namespace Window.App
             }
             var tex = clip.Frames[frame];
             bool air = Motion.Clip == CatClip.Air || Motion.Clip == CatClip.Fall || path;
-            float w = tex.width * cm, h = tex.height * cm;
+            float w = clip.Width(tex) * cm, h = clip.Height(tex) * cm;
             // 左を向いているときは、絵を体の位置で左右反転する
             bool mirror = Motion.Facing < 0;
             float left = mirror ? Body.X - (w - clip.Meta.cx * cm) : Body.X - clip.Meta.cx * cm;

@@ -357,6 +357,7 @@ namespace Window.View
         }
 
         static readonly int Picked = Shader.PropertyToID("_Picked");
+        static readonly int SplatTex = Shader.PropertyToID("_SplatTex"), ColorTex = Shader.PropertyToID("_ColorTex"), PickedTex = Shader.PropertyToID("_PickedTex");
 
         /// <summary>選んだ粒の列の一部を、1回でまとめて描く。</summary>
         static int DrawPicked(CommandBuffer cmd, SplatCloud cloud, Material material, RenderTexture target, in SplatView view, int first, int count)
@@ -365,11 +366,21 @@ namespace Window.View
             cmd.ClearRenderTarget(false, true, Color.clear);
             if (count == 0) return 0;
             var block = new MaterialPropertyBlock();
-            block.SetBuffer(Splats, cloud.Buffer);
-            block.SetBuffer(Picked, cloud.Picker.List);
+            bool web = cloud.SplatTex != null;
+            if (web)
+            {
+                block.SetTexture(SplatTex, cloud.SplatTex);
+                block.SetTexture(ColorTex, cloud.ColorTex);
+                block.SetTexture(PickedTex, cloud.Picker.Tex);
+            }
+            else
+            {
+                block.SetBuffer(Splats, cloud.Buffer);
+                block.SetBuffer(Picked, cloud.Picker.List);
+            }
             block.SetInteger(First, first);
             SetCamera(block, view, target);
-            cmd.DrawProcedural(cloud.Picker.Quads, Matrix4x4.identity, material, 1, MeshTopology.Triangles, count * 6, 1, block);
+            cmd.DrawProcedural(cloud.Picker.Quads, Matrix4x4.identity, material, web ? 0 : 1, MeshTopology.Triangles, count * 6, 1, block);
             return count;
         }
 

@@ -7,6 +7,7 @@
     python tools/unity.py stage <名前> -cat -startX -6.3                               # ネコの場面を組み立てる（先に tools/pack_cat.py）
     python tools/unity.py film <名前> -game x,高さ,奥行き -kmh 40 -film 秒,fps [-ninja ...]   # 動画（shots/<名前>_film.mp4）
     python tools/unity.py android <名前>                                             # 開発用の Android 版（Builds/window-dev.apk）
+    python tools/unity.py web <名前> [ほかの塀の名前 ...]                             # ブラウザ版（Builds/web）。Web Build Support が要る
 """
 import subprocess
 import sys
@@ -19,10 +20,10 @@ UNITY = Path("D:/unity") / VERSION / "Editor" / "Unity.exe"
 LOGS = ROOT / "Logs"
 
 
-def run(name: str, *args: str) -> int:
+def run(name: str, *args: str, project: Path = ROOT) -> int:
     LOGS.mkdir(exist_ok=True)
     log = LOGS / f"{name}.log"
-    cmd = [str(UNITY), "-batchmode", "-projectPath", str(ROOT), "-logFile", str(log), *args]
+    cmd = [str(UNITY), "-batchmode", "-projectPath", str(project), "-logFile", str(log), *args]
     code = subprocess.run(cmd).returncode
     errors = [line for line in log.read_text(encoding="utf-8", errors="replace").splitlines()
               if "error CS" in line or "Exception:" in line]
@@ -98,7 +99,37 @@ def android(name: str) -> int:
     return code
 
 
-COMMANDS = {"setup": setup, "test": test, "shot": shot, "film": film, "stage": stage, "android": android}
+def web(name: str, *others: str) -> int:
+    import shutil
+    import web_project
+    if not (UNITY.parent / "Data/PlaybackEngines/WebGLSupport").exists():
+        print("web: Unity Hub で Web Build Support を入れてから流す")
+        return 1
+    web_project.main([name, *others])
+    out = {tex: ROOT / "Builds" / f"web_{tex.lower()}" / "web" for tex in ("DXT", "ASTC")}
+    for tex, folder in out.items():
+        shutil.rmtree(folder, ignore_errors=True)
+        code = run("web", "-quit", "-buildTarget", "WebGL", "-executeMethod", "Window.EditorTools.WebBuild.Run", "-splat", name,
+                   "-tex", tex, "-out", str(folder), project=web_project.OUT)
+        for line in (LOGS / "web.log").read_text(encoding="utf-8", errors="replace").splitlines():
+            if line.startswith("[Build]"):
+                print(tex, line)
+        if code != 0:
+            return code
+    # プログラムは同じなので、スマホ向けは絵の入ったデータだけを足す（index.html が選ぶ）
+    site = ROOT / "Builds" / "web"
+    shutil.rmtree(site, ignore_errors=True)
+    shutil.copytree(out["DXT"], site)
+    (site / ".nojekyll").touch()
+    for data in (out["ASTC"] / "Build").glob("*.data*"):
+        shutil.copy2(data, site / "Build" / f"astc-{data.name}")
+    for f in sorted(site.rglob("*")):
+        if f.is_file() and f.stat().st_size > 1e6:
+            print(f"  {f.relative_to(site)} {f.stat().st_size / 1e6:.1f} MB", "★100MBを超えて置けない" if f.stat().st_size > 100 * 2**20 else "")
+    return 0
+
+
+COMMANDS = {"setup": setup, "test": test, "shot": shot, "film": film, "stage": stage, "android": android, "web": web}
 
 if __name__ == "__main__":
     if len(sys.argv) < 2 or sys.argv[1] not in COMMANDS:

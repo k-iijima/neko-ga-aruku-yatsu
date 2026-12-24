@@ -1,0 +1,55 @@
+<!DOCTYPE html>
+<html lang="ja">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1, maximum-scale=1, user-scalable=no, viewport-fit=cover">
+<title>{{{ PRODUCT_NAME }}}</title>
+<style>
+  html, body { margin: 0; height: 100%; background: #15181a; overflow: hidden; touch-action: none; overscroll-behavior: none; }
+  #game { position: fixed; inset: 0; margin: auto; display: block; outline: none; -webkit-user-select: none; user-select: none; -webkit-touch-callout: none; }
+  #wait { position: fixed; inset: 0; display: grid; place-content: center; justify-items: center; gap: 20px; color: #e9e4d8; font: 15px/1.7 system-ui, sans-serif; text-align: center; transition: opacity .6s; }
+  #wait.done { opacity: 0; pointer-events: none; }
+  #bar { width: min(280px, 60vw); height: 4px; border-radius: 2px; background: #3a3f42; overflow: hidden; }
+  #fill { width: 0; height: 100%; background: #e9a45b; }
+</style>
+</head>
+<body>
+<canvas id="game" tabindex="-1"></canvas>
+<div id="wait"><div id="bar" role="progressbar" aria-label="読み込み"><div id="fill"></div></div><div id="say"></div></div>
+<script src="Build/{{{ LOADER_FILENAME }}}"></script>
+<script>
+  const canvas = document.getElementById("game"), wait = document.getElementById("wait"), say = document.getElementById("say");
+  // 横長の画面で遊ぶ物なので、縦に持ったときも 4:3 より縦長にはしない
+  function fit() {
+    let w = innerWidth, h = innerHeight;
+    if (w > h * 2.4) w = h * 2.4;
+    if (h > w * 0.75) h = w * 0.75;
+    canvas.style.width = Math.round(w) + "px";
+    canvas.style.height = Math.round(h) + "px";
+    return w;
+  }
+  const width = fit();
+  addEventListener("resize", fit);
+  addEventListener("contextmenu", e => e.preventDefault());
+
+  // PC の GPU は DXT、スマホの GPU は ASTC の絵を読む
+  const gl = document.createElement("canvas").getContext("webgl2");
+  const astc = gl && !gl.getExtension("WEBGL_compressed_texture_s3tc") && gl.getExtension("WEBGL_compressed_texture_astc");
+  const data = "{{{ DATA_FILENAME }}}";
+  if (!gl) say.textContent = "このブラウザでは動きません（WebGL 2 が必要です）";
+  else createUnityInstance(canvas, {
+    dataUrl: "Build/" + (astc ? "astc-" : "") + data,
+    frameworkUrl: "Build/{{{ FRAMEWORK_FILENAME }}}",
+    codeUrl: "Build/{{{ CODE_FILENAME }}}",
+    streamingAssetsUrl: "StreamingAssets",
+    companyName: {{{ JSON.stringify(COMPANY_NAME) }}},
+    productName: {{{ JSON.stringify(PRODUCT_NAME) }}},
+    productVersion: {{{ JSON.stringify(PRODUCT_VERSION) }}},
+    autoSyncPersistentDataPath: true,      // 記録をブラウザに残す
+    devicePixelRatio: Math.min(devicePixelRatio || 1, 1920 / width),
+  }, p => { document.getElementById("fill").style.width = 100 * p + "%"; })
+    .then(game => { window.game = game; wait.classList.add("done"); canvas.focus(); })
+    .catch(e => { say.textContent = "読み込めませんでした。" + e; });
+</script>
+</body>
+</html>

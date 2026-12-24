@@ -4,7 +4,7 @@
 
 規範は [AGENTS.md](AGENTS.md)、今の企画は [企画書](docs/企画書.md)、過去の判断は [決定ログ](docs/決定ログ.md)。
 
-## 現在地（2026-12-23）
+## 現在地（2026-12-24）
 
 - 企画は、ネコをコントロールしながら進む形に変えた（ユーザー、2026-12-20）。日本の住宅街のブロック塀の上を、道の向かいから真横に見る。昼の晴れ。
   遊びの芯は「忍び寄って、ネズミを捕る」（ユーザー、2026-12-23）。試作中。
@@ -45,6 +45,10 @@
     使うのは x=−3.95 から右の約15m だけ。その左の 45cm の段は、跳び乗る絵（25cm の段の物）が合わず、約0.3秒 頭が塀に入る。
     当たり判定は `python tools/splat_terrain.py stage_lane 3.6 4.9 --ground -1.2 --level 0.4,1.6,0.30`、続けて light、lip、roofs。
   - `stage_tall`: 塀まで約3m、長さ約15m、縦長で撮った物。一段低い塀と狭い通路。**今の基準。**
+- **ブラウザ版（準備中。まだ一度もビルドしていない）。** GitHub Pages で配る（ユーザー、2026-12-24）。Unity の Web Build Support が要る。
+  - WebGL2 の頂点シェーダーはバッファを読めないので、粒をテクスチャに置いて描く（`SplatWeb.shader`、`SplatCloud.InTextures`）。式は実機と共用（`SplatLean.hlsl`）。
+  - 配る量を減らすため、ネコの絵を 0.6倍、景色の粒の小数を丸めた写しのプロジェクトからビルドする（`tools/web_project.py`）。元と比べた差は、平均 0.15/255。
+  - 公開リポジトリには、手元の履歴でなく `tools/public_copy.py` の写しを出す。生成した音は規約で単体では配れないので、履歴ごと外す。
 - **進むのはプレイヤー。** 左右の入力でネコが歩き、カメラはネコの少し先を写すように横へ付いていく（ユーザー、2026-12-20）。
 - **景色の全体は写さない。** ネコのまわりだけを写し（横の画角 約40度）、写す範囲をネコの上下左右に付いていかせる。
   カメラの位置と向きは固定のままで、写す範囲だけをずらす。実物大のネコが画面の幅の4分の1ほどに映る。
@@ -247,6 +251,8 @@ python tools/mouse_art.py                                     # ネズミの絵�
 python tools/unity.py stage stage_tall -cat -startX -6.3 -then "stage_lane,-3.95,30.3,6.4,-3.95"   # 実機用の場面（Assets/DevData/stage_tall.unity）
 python tools/unity.py shot stage_tall -stage                   # その場面を Unity のカメラを通して1枚撮る
 python tools/unity.py android stage_tall                       # Builds/window-dev.apk
+python tools/unity.py web stage_tall stage_lane                # ブラウザ版（Builds/web）。Web Build Support が要る
+python tools/public_copy.py "名前" 公開用のメール              # 公開リポジトリに出す写し（data/public_repo）。どこにも送らない
 python tools/deploy.py "変更点の一言"                         # Firebase App Distribution に上げる（鍵の場所は環境変数で渡す。毎回ユーザーに確かめる）
 ```
 

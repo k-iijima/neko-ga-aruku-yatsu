@@ -49,6 +49,12 @@ namespace Window.View
         /// <summary>奥から手前の順。</summary>
         public Slab[] Slabs { get; }
         public SplatPicker Picker { get; }
+        /// <summary>粒をテクスチャに置く（ブラウザ版）。頂点シェーダーがバッファを読めない環境では、初めから true。読み込む前に決める。</summary>
+        public static bool InTextures = SystemInfo.maxComputeBufferInputsVertex == 0;
+        /// <summary>テクスチャに置いた粒。InTextures でなければ null（並びは SplatWeb.shader）。</summary>
+        public Texture2D SplatTex { get; }
+        public Texture2D ColorTex { get; }
+        internal const int Across = 1024;    // テクスチャの横に並べる粒の数
         /// <summary>壊したか、動かす物にまとめた粒がある。</summary>
         public bool Touched { get; private set; }
 
@@ -77,8 +83,29 @@ namespace Window.View
 
             int stride = Marshal.SizeOf<Splat>();
             var splats = data.GetSubArray(HeaderSize + slabBytes, Count * stride).Reinterpret<Splat>(1);
-            Buffer = new GraphicsBuffer(GraphicsBuffer.Target.Structured, Count, stride);
-            Buffer.SetData(splats);
+            if (InTextures)
+            {
+                int down = (Count + Across - 1) / Across;
+                SplatTex = Data(Across * 3, down, TextureFormat.RGBAFloat);
+                ColorTex = Data(Across, down, TextureFormat.RGBA32);
+                var texels = SplatTex.GetRawTextureData<Vector4>();
+                var colors = ColorTex.GetRawTextureData<uint>();
+                for (int i = 0; i < Count; i++)
+                {
+                    var s = splats[i];
+                    texels[i * 3] = new Vector4(s.Pos.x, s.Pos.y, s.Pos.z, s.CovA.x);
+                    texels[i * 3 + 1] = new Vector4(s.CovA.y, s.CovA.z, s.CovB.x, s.CovB.y);
+                    texels[i * 3 + 2] = new Vector4(s.CovB.z, 0f, 0f, 0f);
+                    colors[i] = s.Color;
+                }
+                SplatTex.Apply(false, true);
+                ColorTex.Apply(false, true);
+            }
+            else
+            {
+                Buffer = new GraphicsBuffer(GraphicsBuffer.Target.Structured, Count, stride);
+                Buffer.SetData(splats);
+            }
             _xs = new float[Count];
             _yz = new Vector2[Count];
             _state = new float[Count];
@@ -91,9 +118,15 @@ namespace Window.View
                 _state[i] = Intact;
                 Picker.Set(i, p, splats[i].CovA, splats[i].CovB);
             }
+            if (InTextures) return;              // 壊す、動かすは、ブラウザ版にはない
             State = new GraphicsBuffer(GraphicsBuffer.Target.Structured, Count, sizeof(float));
             State.SetData(_state);
         }
+
+        internal static Texture2D Data(int width, int height, TextureFormat format) => new Texture2D(width, height, format, false, true)
+        {
+            hideFlags = HideFlags.HideAndDontSave, filterMode = FilterMode.Point, wrapMode = TextureWrapMode.Clamp,
+        };
 
         /// <summary>層の中で、x が minX 以上 maxX 以下のガウシアンの範囲（全体での番号）。</summary>
         public void Range(in Slab slab, float minX, float maxX, out int first, out int count)
@@ -157,8 +190,10 @@ namespace Window.View
         public void Dispose()
         {
             Picker.Dispose();
-            Buffer.Dispose();
-            State.Dispose();
+            Buffer?.Dispose();
+            State?.Dispose();
+            if (SplatTex != null) UnityEngine.Object.DestroyImmediate(SplatTex);
+            if (ColorTex != null) UnityEngine.Object.DestroyImmediate(ColorTex);
         }
     }
 }

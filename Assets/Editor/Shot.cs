@@ -87,9 +87,12 @@ namespace Window.EditorTools
             }
             var bytes = File.ReadAllBytes(dir + name + ".bytes");
             var native = new NativeArray<byte>(bytes, Allocator.Temp);
+            // -web: ブラウザ版の描き方（粒をテクスチャに置く）で撮り、ふだんの描き方と見比べる。-split と一緒に使う
+            bool web = Array.IndexOf(Environment.GetCommandLineArgs(), "-web") >= 0;
+            if (web) SplatCloud.InTextures = true;
             using var cloud = new SplatCloud(native);
             native.Dispose();
-            var material = new Material(Shader.Find("Window/Splat"));
+            var material = new Material(Shader.Find(web ? "Window/SplatWeb" : "Window/Splat"));
             var spriteMaterial = new Material(Shader.Find("Window/SplatSprite"));
             _voidMaterial = Arg("-void") != null ? new Material(Shader.Find("Window/DotVoid")) : null;
             Directory.CreateDirectory("shots");

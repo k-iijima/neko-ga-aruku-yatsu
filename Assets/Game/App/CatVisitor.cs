@@ -109,7 +109,7 @@ namespace Window.App
         void Add(List<SplatSprite> sprites, CatClipData clip, int frame, float lit)
         {
             var tex = clip.Frames[frame];
-            float mpp = clip.Mpp(_baseMpp), w = tex.width * mpp, h = tex.height * mpp;
+            float mpp = clip.Mpp(_baseMpp), w = clip.Width(tex) * mpp, h = clip.Height(tex) * mpp;
             sprites.Add(new SplatSprite
             {
                 Texture = tex, Tint = new Color(lit, lit, lit, 1f), Size = new Vector2(w * Cat.Facing, h),
