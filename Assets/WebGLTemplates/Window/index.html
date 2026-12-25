@@ -4,6 +4,7 @@
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1, maximum-scale=1, user-scalable=no, viewport-fit=cover">
 <title>{{{ PRODUCT_NAME }}}</title>
+<link rel="icon" href="data:,">
 <style>
   html, body { margin: 0; height: 100%; background: #15181a; overflow: hidden; touch-action: none; overscroll-behavior: none; }
   #game { position: fixed; inset: 0; margin: auto; display: block; outline: none; -webkit-user-select: none; user-select: none; -webkit-touch-callout: none; }
@@ -48,7 +49,7 @@
     autoSyncPersistentDataPath: true,      // 記録をブラウザに残す
     devicePixelRatio: Math.min(devicePixelRatio || 1, 1920 / width),
   }, p => { document.getElementById("fill").style.width = 100 * p + "%"; })
-    .then(game => { window.game = game; wait.classList.add("done"); canvas.focus(); })
+    .then(game => { window.unityGame = game; wait.classList.add("done"); canvas.focus(); })
     .catch(e => { say.textContent = "読み込めませんでした。" + e; });
 </script>
 </body>

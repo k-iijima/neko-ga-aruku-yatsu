@@ -37,7 +37,8 @@ namespace Window.EditorTools
                 }
             EditorSceneManager.SaveScene(scene);
 
-            EditorUserBuildSettings.webGLBuildSubtarget = (WebGLTextureSubtarget)Enum.Parse(typeof(WebGLTextureSubtarget), Arg("-tex"));
+            var tex = (WebGLTextureSubtarget)Enum.Parse(typeof(WebGLTextureSubtarget), Arg("-tex"));
+            EditorUserBuildSettings.webGLBuildSubtarget = tex;
             PlayerSettings.SetUseDefaultGraphicsAPIs(BuildTarget.WebGL, false);
             PlayerSettings.SetGraphicsAPIs(BuildTarget.WebGL, new[] { GraphicsDeviceType.OpenGLES3 });
             PlayerSettings.SetIl2CppCodeGeneration(NamedBuildTarget.WebGL, Il2CppCodeGeneration.OptimizeSpeed);
@@ -55,7 +56,9 @@ namespace Window.EditorTools
             Directory.CreateDirectory(output);
             var report = BuildPipeline.BuildPlayer(new BuildPlayerOptions
             {
-                scenes = new[] { scenePath }, locationPathName = output, target = BuildTarget.WebGL, options = BuildOptions.None,
+                scenes = new[] { scenePath }, locationPathName = output, target = BuildTarget.WebGL,
+                subtarget = (int)tex,          // 渡さないと 0（DXT）で作られる
+                options = BuildOptions.None,
             });
             Debug.Log($"[Build] {report.summary.result} {report.summary.totalSize / 1e6:F0} MB {report.summary.totalTime.TotalSeconds:F0} 秒");
             if (report.summary.result != BuildResult.Succeeded) EditorApplication.Exit(1);
