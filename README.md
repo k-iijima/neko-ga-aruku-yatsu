@@ -45,7 +45,8 @@
     使うのは x=−3.95 から右の約15m だけ。その左の 45cm の段は、跳び乗る絵（25cm の段の物）が合わず、約0.3秒 頭が塀に入る。
     当たり判定は `python tools/splat_terrain.py stage_lane 3.6 4.9 --ground -1.2 --level 0.4,1.6,0.30`、続けて light、lip、roofs。
   - `stage_tall`: 塀まで約3m、長さ約15m、縦長で撮った物。一段低い塀と狭い通路。**今の基準。**
-- **ブラウザ版（PC で動く。まだ公開していない）。** GitHub Pages で配る（ユーザー、2026-12-24）。Unity の Web Build Support が要る。
+- **ブラウザ版。** https://k-iijima.github.io/neko-ga-aruku-yatsu/ で公開中（ユーザー、2026-12-25）。Unity の Web Build Support が要る。
+  - 公開リポジトリは `k-iijima/neko-ga-aruku-yatsu`。`main` は `data/public_repo`（公開用の写し）、`gh-pages` は `Builds/web` の中身。手元の履歴は直接 push しない。
   - PC の Edge で、読み込みから操作、強化の画面、音、記録の保存まで動く。内蔵 GPU（Intel UHD）で、幅1280は毎秒約80コマ、幅1920は約55コマ。
     スマホの実機では試していない。メモリは約270MB＋絵で、足りずに落ちる端末があるかもしれない。
   - 最初の1回の読み込みは約107MB（2回目からはブラウザに残った物を使う）。絵は PC 向け（DXT）とスマホ向け（ASTC）の2種類を置き、ページが選ぶ。
