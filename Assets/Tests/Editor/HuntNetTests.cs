@@ -2,6 +2,7 @@ using System;
 using System.IO;
 using System.Linq;
 using NUnit.Framework;
+using UnityEngine.TextCore.LowLevel;
 using Window.App;
 using Window.Core;
 using Window.View;
@@ -147,6 +148,18 @@ namespace Window.Tests
                 view.Dispose();
                 UnityEngine.Object.DestroyImmediate(go);
             }
+        }
+
+        [TestCase(true)]
+        [TestCase(false)]
+        public void EveryLetterOnTheMapIsInTheFontWeShip(bool bold)
+        {
+            // ブラウザ版は OS の書体を借りられない。FontEngine は、書体のファイルに入っている字だけを見る
+            var face = HuntMapView.Face(bold);
+            Assert.AreEqual(FontEngineError.Success, FontEngine.LoadFontFace(face, 32));
+            string all = "0123456789,-" + string.Concat(HuntNet.Nodes.Select(n => HuntMapView.Words(n)).Select(w => w.name + w.effect));
+            string missing = string.Concat(all.Distinct().Where(c => !FontEngine.TryGetGlyphIndex(c, out uint i) || i == 0));
+            Assert.AreEqual("", missing);
         }
 
         static string Temp() => Path.Combine(Path.GetTempPath(), "hunt-" + Guid.NewGuid().ToString("N") + ".json");

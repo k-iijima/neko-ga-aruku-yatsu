@@ -16,3 +16,4 @@
 | `Audio/cat_meow.ogg` | ElevenLabs（eleven_text_to_sound_v3）で生成。指示文は `tools/asset_catalog.json` の `cat_meow_g`。8種類を聞き比べてユーザーが選んだ（2026-12-21）。頭の無音を切り、音量をそろえた | ElevenLabs の利用規約 | 2026-12-21 |
 | `Audio/cat_breath_*.ogg`、`amb_*.ogg` | ElevenLabs（eleven_text_to_sound_v3）で生成。指示文は `tools/asset_catalog.json` の `cat_breath_a`、`amb_town`、`amb_sparrow`、`amb_bulbul`、`amb_crow`、`amb_car`。切り出しと音量は `tools/sounds.py` | ElevenLabs の利用規約 | 2026-12-23 |
 | `Audio/music_*.ogg` | ElevenLabs（Eleven Music、music_v2_5）で生成。指示文は `tools/asset_catalog.json` の同じ名前。くり返しの切り出し、倍音、音量は `tools/sounds.py` | ElevenLabs の利用規約 | 2026-12-24 |
+| `Fonts/Resources/Fonts/NotoSansJP-*.ttf` | Google Fonts「Noto Sans JP」（Adobe）。`tools/font.py` で、太さ2つと第1水準までの字を切り出した | SIL Open Font License 1.1（`Fonts/OFL.txt`） | 2026-12-26 |

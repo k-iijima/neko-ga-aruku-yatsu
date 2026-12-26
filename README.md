@@ -49,8 +49,9 @@
   - 公開リポジトリは `k-iijima/neko-ga-aruku-yatsu`。`main` は `data/public_repo`（公開用の写し）、`gh-pages` は `Builds/web` の中身。手元の履歴は直接 push しない。
   - PC の Edge で、読み込みから操作、強化の画面、音、記録の保存まで動く。内蔵 GPU（Intel UHD）で、幅1280は毎秒約80コマ、幅1920は約55コマ。
     スマホの実機では試していない。メモリは約270MB＋絵で、足りずに落ちる端末があるかもしれない。
-  - 最初の1回の読み込みは約107MB（2回目からはブラウザに残った物を使う）。絵は PC 向け（DXT）とスマホ向け（ASTC）の2種類を置き、ページが選ぶ。
+  - 最初の1回の読み込みは約109MB（2回目からはブラウザに残った物を使う）。絵は PC 向け（DXT）とスマホ向け（ASTC）の2種類を置き、ページが選ぶ。
   - WebGL2 の頂点シェーダーはバッファを読めないので、粒をテクスチャに置いて描く（`SplatWeb.shader`、`SplatCloud.InTextures`）。式は実機と共用（`SplatLean.hlsl`）。
+  - ブラウザは OS の書体を借りられず、入っていない字は消える。画面の文字は、同梱した Noto Sans JP（`Assets/Art/Fonts`、第1水準まで）で描く。実機版も同じ書体を使う。
   - 配る量を減らすため、ネコの絵を 0.6倍、景色の粒の小数を丸めた写しのプロジェクトからビルドする（`tools/web_project.py`）。元と比べた差は、平均 0.15/255。
   - 公開リポジトリには、手元の履歴でなく `tools/public_copy.py` の写しを出す。生成した音は規約で単体では配れないので、履歴ごと外す。
 - **進むのはプレイヤー。** 左右の入力でネコが歩き、カメラはネコの少し先を写すように横へ付いていく（ユーザー、2026-12-20）。
@@ -252,6 +253,7 @@ python tools/pack_cat.py Assets/Generated/animation/cat_5p    # 実機に入れ�
 python tools/cat_marks.py                                     # 体の23点を全コマに付ける（pack_cat.py の後に毎回。動きのつなぎに使う）
 python tools/seam_check.py shots/trace/walk.csv               # つなぎ目で体の各部が何mm 跳ぶか（撮影の -trace が書く表を読む）
 python tools/mouse_art.py                                     # ネズミの絵（コードで描く。Assets/DevData/Resources/Mouse。約25秒）
+python tools/font.py                                          # 画面の文字の書体を切り出す（Assets/Art/Fonts。字を増やすときだけ）
 python tools/unity.py stage stage_tall -cat -startX -6.3 -then "stage_lane,-3.95,30.3,6.4,-3.95"   # 実機用の場面（Assets/DevData/stage_tall.unity）
 python tools/unity.py shot stage_tall -stage                   # その場面を Unity のカメラを通して1枚撮る
 python tools/unity.py android stage_tall                       # Builds/window-dev.apk

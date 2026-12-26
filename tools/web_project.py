@@ -95,9 +95,9 @@ def cloud(name: str) -> None:
 
 
 def main(names) -> None:
-    for rel in ("Assets/Game", "Assets/Editor", "Assets/Settings", "Assets/Art/Audio", "Assets/WebGLTemplates", "Packages", "ProjectSettings"):
+    for rel in ("Assets/Game", "Assets/Editor", "Assets/Settings", "Assets/Art/Audio", "Assets/Art/Fonts", "Assets/WebGLTemplates", "Packages", "ProjectSettings"):
         mirror(rel)
-    for f in [*(ROOT / "Assets").glob("*.*"), ROOT / "Assets/Art/Audio.meta"]:
+    for f in [*(ROOT / "Assets").glob("*.*"), ROOT / "Assets/Art/Audio.meta", ROOT / "Assets/Art/Fonts.meta"]:
         if f.is_file():
             mirror(str(f.relative_to(ROOT)))
     dev = OUT / "Assets/DevData"

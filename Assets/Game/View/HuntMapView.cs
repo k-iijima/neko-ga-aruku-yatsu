@@ -28,7 +28,7 @@ namespace Window.View
         readonly RectTransform _buy, _go, _select;
         readonly RawImage _buyBack, _goBack;
         readonly Texture2D _disc, _ring, _soft, _arrow, _pawTex;
-        readonly Font _font;
+        readonly Font _plain, _bold;
         readonly float _w, _h, _k;
         Mark _chosen;
         float _shown, _time;
@@ -40,7 +40,7 @@ namespace Window.View
         {
             (_w, _h) = (width, height);
             _k = Mathf.Min(_h / 900f, _w * 0.62f / 1180f);
-            _font = Resources.GetBuiltinResource<Font>("LegacyRuntime.ttf");
+            (_plain, _bold) = (Face(false), Face(true));
             _disc = HuntShow.Draw(64, (u, v) => (1f - Mathf.Sqrt(u * u + v * v)) * 24f);
             _ring = HuntShow.Draw(64, (u, v) => (0.13f - Mathf.Abs(Mathf.Sqrt(u * u + v * v) - 0.85f)) * 24f);
             _soft = HuntShow.Draw(64, (u, v) => Mathf.Pow(Mathf.Clamp01(1f - Mathf.Sqrt(u * u + v * v)), 1.6f));
@@ -83,6 +83,9 @@ namespace Window.View
             _mapTotal = Label(_map.transform, new Vector2(_h * 0.125f, _h * 0.925f), new Vector2(_h, _h * 0.1f), _h * 0.06f, TextAnchor.MiddleLeft, new Color(1f, 0.86f, 0.4f), true);
             float left = At(620f, 0f).x, wide = _w * 0.985f - left;
             _name = Label(_map.transform, new Vector2(left, _h * 0.80f), new Vector2(wide, _h * 0.08f), _h * 0.046f, TextAnchor.MiddleLeft, Color.white, true);
+            // 幅の狭い画面では、長い名前を1行に収まるまで縮める。2行に折れると、下の説明に重なる
+            (_name.resizeTextForBestFit, _name.resizeTextMinSize, _name.resizeTextMaxSize) = (true, 8, _name.fontSize);
+            _name.verticalOverflow = VerticalWrapMode.Truncate;
             _effect = Label(_map.transform, new Vector2(left, _h * 0.655f), new Vector2(wide, _h * 0.20f), _h * 0.033f, TextAnchor.UpperLeft, new Color(0.86f, 0.88f, 0.95f), false);
             float button = Mathf.Min(wide, _h * 0.34f);
             _buyBack = Panel(new Vector2(left + button * 0.5f, _h * 0.44f), new Vector2(button, _h * 0.13f));
@@ -100,6 +103,9 @@ namespace Window.View
         {
             foreach (var o in new Object[] { _root, _disc, _ring, _soft, _arrow, _pawTex }) if (o != null) Object.DestroyImmediate(o);
         }
+
+        /// <summary>画面の文字の書体。ブラウザ版は OS の書体を借りられず、入っていない字は消えるので、同梱した物を使う。</summary>
+        public static Font Face(bool bold) => Resources.Load<Font>(bold ? "Fonts/NotoSansJP-Bold" : "Fonts/NotoSansJP-Regular");
 
         // 図の単位（鼻が原点、下が正）から画面の画素へ
         Vector2 At(float x, float y) => new Vector2(_w * 0.43f + x * _k, _h * 0.5f - (y + 52f) * _k);
@@ -125,7 +131,7 @@ namespace Window.View
             }
         }
 
-        static (string name, string effect) Words(HuntNet.Node n)
+        public static (string name, string effect) Words(HuntNet.Node n)
         {
             switch (n.Branch)
             {
@@ -338,9 +344,8 @@ namespace Window.View
             var t = Make<Text>(parent, at, size);
             t.rectTransform.pivot = new Vector2(0f, 0.5f);
             t.rectTransform.anchoredPosition = at;
-            t.font = _font;
+            t.font = bold ? _bold : _plain;
             t.fontSize = Mathf.RoundToInt(height);
-            t.fontStyle = bold ? FontStyle.Bold : FontStyle.Normal;
             t.alignment = anchor;
             t.color = colour;
             t.horizontalOverflow = HorizontalWrapMode.Wrap;
